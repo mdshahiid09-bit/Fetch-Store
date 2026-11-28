@@ -1,0 +1,17 @@
+# Gradle & Build
+.gradle/
+build/
+app/build/
+captures/
+local.properties
+
+# Keystores & Secrets (NEVER commit!)
+*.jks
+*.keystore
+keystore.properties
+keystore_base64.txt
+
+# IDE
+.idea/
+*.iml
+.DS_Store

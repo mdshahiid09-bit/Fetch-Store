@@ -1,0 +1,231 @@
+package com.fetchstore.shahid.app.installer
+
+import android.content.Context
+import android.content.Intent
+import android.os.Environment
+import androidx.core.content.ContextCompat
+import com.fetchstore.shahid.app.core.NotificationHelper
+import com.fetchstore.shahid.app.data.repository.StoreRepository
+import com.fetchstore.shahid.app.domain.DownloadStatus
+import com.fetchstore.shahid.app.domain.DownloadTask
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class ApkDownloadManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val okHttpClient: OkHttpClient,
+    private val repository: StoreRepository
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+
+    private val _downloads = MutableStateFlow<Map<String, DownloadTask>>(emptyMap())
+    val downloads: StateFlow<Map<String, DownloadTask>> = _downloads.asStateFlow()
+
+    fun startDownload(
+        appId: String,
+        appName: String,
+        packageName: String,
+        versionName: String,
+        url: String,
+        onCompleted: ((File) -> Unit)? = null
+    ) {
+        if (url.isBlank()) return
+        activeJobs[appId]?.cancel()
+
+        val initial = DownloadTask(
+            appId = appId,
+            appName = appName,
+            packageName = packageName,
+            versionName = versionName,
+            downloadUrl = url,
+            status = DownloadStatus.QUEUED
+        )
+        _downloads.update { it + (appId to initial) }
+        ensureForegroundServiceRunning()
+
+        val job = scope.launch {
+            val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: File(context.cacheDir, "apks")
+            if (!targetDir.exists()) targetDir.mkdirs()
+
+            val safeName = "${packageName.replace('.', '_')}_${versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")}.apk"
+            val outputFile = File(targetDir, safeName)
+            val tempFile = File(targetDir, "$safeName.part")
+
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "FetchStore-Android")
+                    .build()
+
+                okHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("HTTP ${response.code} while downloading APK")
+                    }
+                    val body = response.body ?: throw IllegalStateException("Empty response body")
+                    val totalBytes = body.contentLength()
+
+                    _downloads.update { map ->
+                        val current = map[appId] ?: initial
+                        map + (appId to current.copy(
+                            status = DownloadStatus.DOWNLOADING,
+                            totalBytes = totalBytes,
+                            bytesDownloaded = 0L
+                        ))
+                    }
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            var downloaded = 0L
+                            var lastEmitTime = System.currentTimeMillis()
+                            var bytesSinceLastEmit = 0L
+
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                bytesSinceLastEmit += read
+
+                                val now = System.currentTimeMillis()
+                                val elapsed = now - lastEmitTime
+                                if (elapsed >= 250L) {
+                                    val speed = (bytesSinceLastEmit * 1000L) / elapsed.coerceAtLeast(1L)
+                                    _downloads.update { map ->
+                                        val current = map[appId] ?: initial
+                                        map + (appId to current.copy(
+                                            status = DownloadStatus.DOWNLOADING,
+                                            bytesDownloaded = downloaded,
+                                            totalBytes = totalBytes,
+                                            speedBytesPerSec = speed,
+                                            updatedAt = now
+                                        ))
+                                    }
+                                    lastEmitTime = now
+                                    bytesSinceLastEmit = 0L
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+
+                    if (outputFile.exists()) outputFile.delete()
+                    tempFile.renameTo(outputFile)
+
+                    val finalSize = outputFile.length()
+                    _downloads.update { map ->
+                        val current = map[appId] ?: initial
+                        map + (appId to current.copy(
+                            status = DownloadStatus.COMPLETED,
+                            filePath = outputFile.absolutePath,
+                            bytesDownloaded = finalSize,
+                            totalBytes = finalSize,
+                            speedBytesPerSec = 0L,
+                            updatedAt = System.currentTimeMillis()
+                        ))
+                    }
+
+                    repository.recordDownload(
+                        appId = appId,
+                        appName = appName,
+                        packageName = packageName,
+                        versionName = versionName,
+                        filePath = outputFile.absolutePath,
+                        fileSizeBytes = finalSize
+                    )
+
+                    NotificationHelper.showDownloadCompleteNotification(
+                        context = context,
+                        appName = appName,
+                        notifId = 2000 + (appId.hashCode() and 0x7FFF)
+                    )
+
+                    onCompleted?.invoke(outputFile)
+                }
+            } catch (ce: CancellationException) {
+                tempFile.delete()
+                _downloads.update { map ->
+                    val current = map[appId] ?: initial
+                    map + (appId to current.copy(
+                        status = DownloadStatus.CANCELLED,
+                        speedBytesPerSec = 0L
+                    ))
+                }
+            } catch (t: Throwable) {
+                tempFile.delete()
+                _downloads.update { map ->
+                    val current = map[appId] ?: initial
+                    map + (appId to current.copy(
+                        status = DownloadStatus.FAILED,
+                        speedBytesPerSec = 0L,
+                        errorMessage = t.message ?: "Download failed"
+                    ))
+                }
+            } finally {
+                activeJobs.remove(appId)
+            }
+        }
+        activeJobs[appId] = job
+    }
+
+    fun cancelDownload(appId: String) {
+        activeJobs[appId]?.cancel()
+        activeJobs.remove(appId)
+        _downloads.update { map ->
+            val current = map[appId] ?: return@update map
+            map + (appId to current.copy(status = DownloadStatus.CANCELLED, speedBytesPerSec = 0L))
+        }
+    }
+
+    fun retryDownload(appId: String, onCompleted: ((File) -> Unit)? = null) {
+        val task = _downloads.value[appId] ?: return
+        startDownload(
+            appId = task.appId,
+            appName = task.appName,
+            packageName = task.packageName,
+            versionName = task.versionName,
+            url = task.downloadUrl,
+            onCompleted = onCompleted
+        )
+    }
+
+    fun clearFinished() {
+        _downloads.update { map ->
+            map.filterValues {
+                it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING
+            }
+        }
+    }
+
+    fun deleteDownloadedApk(filePath: String) {
+        runCatching { File(filePath).delete() }
+    }
+
+    private fun ensureForegroundServiceRunning() {
+        runCatching {
+            val intent = Intent(context, DownloadForegroundService::class.java).apply {
+                action = DownloadForegroundService.ACTION_START
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+    }
+}

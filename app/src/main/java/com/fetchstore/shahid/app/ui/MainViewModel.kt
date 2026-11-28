@@ -1,0 +1,446 @@
+package com.fetchstore.shahid.app.ui
+
+import android.content.Context
+import com.fetchstore.shahid.app.BuildConfig
+import com.fetchstore.shahid.app.core.NotificationHelper
+import com.fetchstore.shahid.app.data.local.DownloadHistoryEntity
+import com.fetchstore.shahid.app.data.local.UserPreferences
+import com.fetchstore.shahid.app.data.repository.StoreRepository
+import com.fetchstore.shahid.app.domain.ApkInspectionReport
+import com.fetchstore.shahid.app.domain.ApkInspector
+import com.fetchstore.shahid.app.domain.AppCatalogItem
+import com.fetchstore.shahid.app.domain.DownloadTask
+import com.fetchstore.shahid.app.domain.InstalledAppInfo
+import com.fetchstore.shahid.app.domain.InstallerMode
+import com.fetchstore.shahid.app.domain.StoreUpdateInfo
+import com.fetchstore.shahid.app.domain.ThemeMode
+import com.fetchstore.shahid.app.domain.UserSettings
+import com.fetchstore.shahid.app.domain.VersionComparator
+import com.fetchstore.shahid.app.installer.ApkDownloadManager
+import com.fetchstore.shahid.app.installer.InstallResultReceiver
+import com.fetchstore.shahid.app.installer.PackageInstallerHelper
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import javax.inject.Inject
+
+sealed interface UiEvent {
+    data class ShowMessage(val message: String) : UiEvent
+    data object RequestInstallPermission : UiEvent
+}
+
+data class MainUiState(
+    val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
+    val errorMessage: String? = null,
+    val apps: List<AppCatalogItem> = emptyList(),
+    val installedApps: Map<String, InstalledAppInfo> = emptyMap(),
+    val downloadHistory: List<DownloadHistoryEntity> = emptyList(),
+    val searchQuery: String = "",
+    val selectedCategory: String = "All",
+    val forcedStoreUpdate: StoreUpdateInfo? = null,
+    val inspectionReport: ApkInspectionReport? = null,
+    val pendingInstallApkPath: String? = null
+) {
+    val categories: List<String>
+        get() = listOf("All", "Saved") + apps.map { it.category }.distinct().sorted()
+
+    val featuredApps: List<AppCatalogItem>
+        get() = apps.filter { it.featured }.ifEmpty { apps.take(4) }
+
+    val filteredApps: List<AppCatalogItem>
+        get() = apps.filter { app ->
+            val catMatch = when (selectedCategory) {
+                "All" -> true
+                "Saved" -> app.isBookmarked
+                else -> app.category.equals(selectedCategory, ignoreCase = true)
+            }
+            val q = searchQuery.trim()
+            val queryMatch = q.isEmpty() ||
+                app.name.contains(q, ignoreCase = true) ||
+                app.packageName.contains(q, ignoreCase = true) ||
+                app.developer.contains(q, ignoreCase = true) ||
+                app.tagline.contains(q, ignoreCase = true) ||
+                app.tags.any { it.contains(q, ignoreCase = true) }
+            catMatch && queryMatch
+        }
+
+    val updatableApps: List<AppCatalogItem>
+        get() = apps.filter { app ->
+            val installed = installedApps[app.packageName] ?: return@filter false
+            VersionComparator.isNewer(app.versionName, installed.versionName)
+        }
+
+    val installedCatalogApps: List<AppCatalogItem>
+        get() = apps.filter { it.packageName in installedApps }
+}
+
+@HiltViewModel
+class MainViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val repository: StoreRepository,
+    private val preferences: UserPreferences,
+    private val downloadManager: ApkDownloadManager,
+    val installerHelper: PackageInstallerHelper
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(MainUiState())
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    val settings: StateFlow<UserSettings> = preferences.settingsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = UserSettings()
+    )
+
+    // Isolated download progress flow (Orion optimization: avoids recomposing entire catalog)
+    val downloads: StateFlow<Map<String, DownloadTask>> = downloadManager.downloads
+
+    private val _events = Channel<UiEvent>(Channel.BUFFERED)
+    val events = _events.receiveAsFlow()
+
+    init {
+        observeLocalData()
+        observeInstallCallbacks()
+        initialSync()
+    }
+
+    private fun observeLocalData() {
+        viewModelScope.launch {
+            combine(
+                repository.observeCatalog(),
+                repository.observeDownloadHistory()
+            ) { apps, history -> apps to history }
+                .collect { (apps, history) ->
+                    _uiState.update {
+                        it.copy(
+                            apps = apps,
+                            downloadHistory = history,
+                            isLoading = if (apps.isNotEmpty()) false else it.isLoading
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun observeInstallCallbacks() {
+        viewModelScope.launch {
+            InstallResultReceiver.events.collect { event ->
+                _events.send(UiEvent.ShowMessage(event.message))
+                if (event.success) {
+                    refreshInstalledPackages()
+                }
+            }
+        }
+    }
+
+    private fun initialSync() {
+        viewModelScope.launch {
+            refreshInstalledPackages()
+            syncCatalog(isPullRefresh = false)
+            checkForForcedStoreUpdate(silent = true)
+            if (preferences.settingsFlow.first().autoCheckUpdates) {
+                checkInstalledAppUpdates(notifyUser = true)
+            }
+        }
+    }
+
+    fun syncCatalog(isPullRefresh: Boolean = true) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isRefreshing = isPullRefresh,
+                    isLoading = !isPullRefresh && it.apps.isEmpty(),
+                    errorMessage = null
+                )
+            }
+            repository.syncAllCatalogs()
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            errorMessage = err.message ?: "Unable to fetch catalog from GitHub"
+                        )
+                    }
+                    _events.send(UiEvent.ShowMessage("Catalog sync failed: ${err.message ?: "Offline"}"))
+                }
+        }
+    }
+
+    fun refreshInstalledPackages() {
+        viewModelScope.launch {
+            val installed = repository.scanInstalledPackages()
+            _uiState.update { it.copy(installedApps = installed) }
+        }
+    }
+
+    fun checkForForcedStoreUpdate(silent: Boolean = false) {
+        viewModelScope.launch {
+            repository.checkForForcedStoreUpdate()
+                .onSuccess { updateInfo ->
+                    _uiState.update { it.copy(forcedStoreUpdate = updateInfo) }
+                    if (updateInfo != null) {
+                        NotificationHelper.showStoreUpdateNotification(context, updateInfo.latestVersion)
+                    } else if (!silent) {
+                        _events.send(UiEvent.ShowMessage("Fetch Store v${BuildConfig.VERSION_NAME} is up to date"))
+                    }
+                }
+                .onFailure { err ->
+                    if (!silent) {
+                        _events.send(UiEvent.ShowMessage("Update check failed: ${err.message ?: "Network error"}"))
+                    }
+                }
+        }
+    }
+
+    fun downloadForcedStoreUpdate() {
+        val update = _uiState.value.forcedStoreUpdate ?: return
+        downloadManager.startDownload(
+            appId = SELF_UPDATE_ID,
+            appName = "Fetch Store",
+            packageName = context.packageName,
+            versionName = update.latestVersion,
+            url = update.apkDownloadUrl,
+            onCompleted = { file ->
+                installApkFile(file.absolutePath)
+            }
+        )
+    }
+
+    fun cancelForcedStoreUpdateDownload() {
+        downloadManager.cancelDownload(SELF_UPDATE_ID)
+    }
+
+    fun onAppOpened(app: AppCatalogItem) {
+        viewModelScope.launch {
+            repository.resolveLiveRelease(app, forceRefresh = false)
+        }
+    }
+
+    fun refreshAppRelease(app: AppCatalogItem) {
+        viewModelScope.launch {
+            repository.resolveLiveRelease(app, forceRefresh = true)
+                .onSuccess { _events.send(UiEvent.ShowMessage("Synced latest GitHub release for ${app.name}")) }
+                .onFailure { _events.send(UiEvent.ShowMessage("Could not refresh release: ${it.message}")) }
+        }
+    }
+
+    fun checkInstalledAppUpdates(notifyUser: Boolean = false) {
+        viewModelScope.launch {
+            val installed = repository.scanInstalledPackages()
+            _uiState.update { it.copy(installedApps = installed) }
+            val tracked = _uiState.value.apps.filter { it.packageName in installed }
+            tracked.forEach { app ->
+                repository.resolveLiveRelease(app, forceRefresh = false)
+            }
+            val updatesCount = _uiState.value.updatableApps.size
+            if (notifyUser && updatesCount > 0) {
+                NotificationHelper.showAppUpdatesNotification(context, updatesCount)
+            }
+        }
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun onCategorySelected(category: String) {
+        _uiState.update { it.copy(selectedCategory = category) }
+    }
+
+    fun toggleBookmark(app: AppCatalogItem) {
+        viewModelScope.launch {
+            repository.toggleBookmark(app.id, app.isBookmarked)
+        }
+    }
+
+    fun onPrimaryAppAction(app: AppCatalogItem) {
+        val installed = _uiState.value.installedApps[app.packageName]
+        val hasUpdate = installed != null && VersionComparator.isNewer(app.versionName, installed.versionName)
+
+        if (installed != null && !hasUpdate) {
+            if (!installerHelper.launchApp(app.packageName)) {
+                viewModelScope.launch {
+                    _events.send(UiEvent.ShowMessage("Unable to launch ${app.name}"))
+                }
+            }
+            return
+        }
+
+        startAppDownload(app)
+    }
+
+    fun startAppDownload(app: AppCatalogItem) {
+        viewModelScope.launch {
+            var apkUrl = app.resolvedApkUrl ?: app.directApkUrl
+            var version = app.versionName
+
+            if (apkUrl.isNullOrBlank() && !app.githubRepo.isNullOrBlank()) {
+                _events.send(UiEvent.ShowMessage("Resolving latest APK from GitHub..."))
+                val release = repository.resolveLiveRelease(app, forceRefresh = true).getOrNull()
+                apkUrl = release?.apkUrl
+                if (!release?.tagName.isNullOrBlank()) {
+                    version = VersionComparator.normalize(release!!.tagName)
+                }
+            }
+
+            if (apkUrl.isNullOrBlank()) {
+                _events.send(UiEvent.ShowMessage("No compatible APK asset found for ${app.name}"))
+                return@launch
+            }
+
+            downloadManager.startDownload(
+                appId = app.id,
+                appName = app.name,
+                packageName = app.packageName,
+                versionName = version,
+                url = apkUrl,
+                onCompleted = { file ->
+                    installApkFile(file.absolutePath)
+                }
+            )
+        }
+    }
+
+    fun updateAllApps() {
+        val targets = _uiState.value.updatableApps
+        if (targets.isEmpty()) return
+        targets.forEach { startAppDownload(it) }
+    }
+
+    fun cancelDownload(appId: String) {
+        downloadManager.cancelDownload(appId)
+    }
+
+    fun retryDownload(appId: String) {
+        downloadManager.retryDownload(appId) { file ->
+            installApkFile(file.absolutePath)
+        }
+    }
+
+    fun installApkFile(filePath: String) {
+        viewModelScope.launch {
+            if (!installerHelper.canRequestPackageInstalls()) {
+                _uiState.update { it.copy(pendingInstallApkPath = filePath) }
+                _events.send(UiEvent.RequestInstallPermission)
+                return@launch
+            }
+            val mode = settings.value.installerMode
+            installerHelper.installApk(File(filePath), mode)
+                .onFailure {
+                    _events.send(UiEvent.ShowMessage("Install error: ${it.message}"))
+                }
+        }
+    }
+
+    fun resumePendingInstallIfPermitted() {
+        val pending = _uiState.value.pendingInstallApkPath ?: return
+        if (installerHelper.canRequestPackageInstalls()) {
+            _uiState.update { it.copy(pendingInstallApkPath = null) }
+            installApkFile(pending)
+        }
+    }
+
+    fun inspectApkFile(filePath: String) {
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                ApkInspector.inspect(context, File(filePath))
+            }
+            if (report != null) {
+                _uiState.update { it.copy(inspectionReport = report) }
+            } else {
+                _events.send(UiEvent.ShowMessage("Could not inspect APK file"))
+            }
+        }
+    }
+
+    fun dismissInspection() {
+        _uiState.update { it.copy(inspectionReport = null) }
+    }
+
+    fun shareApkFile(filePath: String) {
+        installerHelper.shareApk(File(filePath)).onFailure {
+            viewModelScope.launch {
+                _events.send(UiEvent.ShowMessage("Unable to share APK: ${it.message}"))
+            }
+        }
+    }
+
+    fun deleteHistoryApk(entry: DownloadHistoryEntity) {
+        viewModelScope.launch {
+            downloadManager.deleteDownloadedApk(entry.filePath)
+            repository.removeDownloadHistory(entry.appId)
+            _events.send(UiEvent.ShowMessage("Removed ${entry.appName} APK"))
+        }
+    }
+
+    // Settings Actions
+    fun cycleThemeMode() {
+        viewModelScope.launch {
+            val modes = ThemeMode.entries
+            val next = modes[(modes.indexOf(settings.value.themeMode) + 1) % modes.size]
+            preferences.setThemeMode(next)
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { preferences.setThemeMode(mode) }
+    fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { preferences.setDynamicColor(enabled) }
+    fun setCompactMode(enabled: Boolean) = viewModelScope.launch { preferences.setCompactMode(enabled) }
+    fun setHapticFeedback(enabled: Boolean) = viewModelScope.launch { preferences.setHapticFeedback(enabled) }
+    fun setSmoothAnimations(enabled: Boolean) = viewModelScope.launch { preferences.setSmoothAnimations(enabled) }
+    fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch { preferences.setAutoCheckUpdates(enabled) }
+    fun setInstallerMode(mode: InstallerMode) = viewModelScope.launch { preferences.setInstallerMode(mode) }
+
+    fun addCatalogUrl(url: String) {
+        viewModelScope.launch {
+            preferences.addCatalogUrl(url)
+            syncCatalog(isPullRefresh = true)
+            _events.send(UiEvent.ShowMessage("Catalog source added & synced"))
+        }
+    }
+
+    fun removeCatalogUrl(url: String) {
+        viewModelScope.launch {
+            preferences.removeCatalogUrl(url)
+            syncCatalog(isPullRefresh = true)
+        }
+    }
+
+    fun saveGithubPat(token: String) {
+        viewModelScope.launch {
+            preferences.setGithubPat(token)
+            _events.send(UiEvent.ShowMessage(if (token.isBlank()) "GitHub token cleared" else "GitHub token saved (5,000 req/hr)"))
+        }
+    }
+
+    fun clearCache() {
+        viewModelScope.launch {
+            repository.clearAllCache()
+            downloadManager.clearFinished()
+            _events.send(UiEvent.ShowMessage("Release cache cleared"))
+        }
+    }
+
+    companion object {
+        const val SELF_UPDATE_ID = "__fetch_store_self_update__"
+    }
+}

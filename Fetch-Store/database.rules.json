@@ -1,0 +1,23 @@
+{
+  "rules": {
+    "apps": {
+      ".read": true,
+      ".write": "auth != null && auth.uid === 'MBsD5y10VAaJBINX4DPrMqmhJwy2'"
+    },
+    "config": {
+      ".read": true,
+      ".write": "auth != null && auth.uid === 'MBsD5y10VAaJBINX4DPrMqmhJwy2'"
+    },
+    "repositories": {
+      ".read": true,
+      ".write": "auth != null && auth.uid === 'MBsD5y10VAaJBINX4DPrMqmhJwy2'"
+    },
+    "submissions": {
+      ".read": "auth != null && auth.uid === 'MBsD5y10VAaJBINX4DPrMqmhJwy2'",
+      "$submissionId": {
+        ".read": true,
+        ".write": "(auth != null && auth.uid === 'MBsD5y10VAaJBINX4DPrMqmhJwy2') || (!data.exists() && newData.hasChildren(['appName', 'packageName', 'githubRepo', 'developer']))"
+      }
+    }
+  }
+}

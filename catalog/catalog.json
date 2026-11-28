@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "updatedAt": "2026-11-28T00:00:00Z",
-  "minStoreVersion": "2.1.0",
+  "minStoreVersion": "2.2.0",
   "apps": [
     {
       "id": "localsend",

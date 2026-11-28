@@ -354,6 +354,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun startAppDownload(app: AppCatalogItem) {
+        if (downloadManager.isDownloading(app.id)) return
         viewModelScope.launch {
             var apkUrl = app.resolvedApkUrl ?: app.directApkUrl
             var version = app.versionName
@@ -391,7 +392,10 @@ class MainViewModel @Inject constructor(
         targets.forEach { startAppDownload(it) }
     }
 
-    fun cancelDownload(appId: String) = downloadManager.cancelDownload(appId)
+    fun cancelDownload(appId: String) {
+        downloadManager.cancelDownload(appId)
+        viewModelScope.launch { _events.send(UiEvent.ShowMessage("Download cancelled")) }
+    }
 
     fun retryDownload(appId: String) {
         downloadManager.retryDownload(appId) { file ->

@@ -457,7 +457,7 @@ fun AppDetailScreen(
                     OutlinedButton(
                         onClick = {
                             val url = "https://github.com/${app.githubRepo}"
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(50)

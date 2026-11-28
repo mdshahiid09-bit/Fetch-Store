@@ -43,14 +43,19 @@ class DownloadForegroundService : Service() {
             }
         }
 
+        val active = downloadManager.downloads.value.values.filter {
+            it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING
+        }
+
         if (!isForegroundStarted) {
+            val primary = active.firstOrNull()
             val notification = NotificationHelper.buildDownloadProgressNotification(
                 context = this,
-                appId = "init",
-                appName = "Fetch Store",
-                progress = 0,
+                appId = primary?.appId ?: "init",
+                appName = primary?.appName ?: "Fetch Store",
+                progress = primary?.progressPercent ?: 0,
                 speedText = "Starting...",
-                activeCount = 1
+                activeCount = active.size.coerceAtLeast(1)
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
@@ -62,6 +67,10 @@ class DownloadForegroundService : Service() {
                 startForeground(Constants.NOTIF_ID_DOWNLOAD_FOREGROUND, notification)
             }
             isForegroundStarted = true
+        }
+
+        if (active.isEmpty()) {
+            stopForegroundAndSelf()
         }
 
         return START_NOT_STICKY
@@ -76,11 +85,7 @@ class DownloadForegroundService : Service() {
                 }
 
                 if (active.isEmpty()) {
-                    if (isForegroundStarted) {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        isForegroundStarted = false
-                        stopSelf()
-                    }
+                    stopForegroundAndSelf()
                     return@collectLatest
                 }
 
@@ -103,6 +108,14 @@ class DownloadForegroundService : Service() {
                 manager?.notify(Constants.NOTIF_ID_DOWNLOAD_FOREGROUND, notif)
             }
         }
+    }
+
+    private fun stopForegroundAndSelf() {
+        if (isForegroundStarted) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            isForegroundStarted = false
+        }
+        stopSelf()
     }
 
     override fun onDestroy() {

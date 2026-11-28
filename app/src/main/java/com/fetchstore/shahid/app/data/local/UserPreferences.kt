@@ -51,8 +51,8 @@ class UserPreferences @Inject constructor(
             smoothAnimations = prefs[Keys.SMOOTH_ANIMATIONS] ?: true,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             installerMode = runCatching {
-                InstallerMode.valueOf(prefs[Keys.INSTALLER_MODE] ?: InstallerMode.PACKAGE_INSTALLER.name)
-            }.getOrDefault(InstallerMode.PACKAGE_INSTALLER),
+                InstallerMode.valueOf(prefs[Keys.INSTALLER_MODE] ?: InstallerMode.FILE_PROVIDER.name)
+            }.getOrDefault(InstallerMode.FILE_PROVIDER),
             catalogUrls = urls,
             githubPat = prefs[Keys.GITHUB_PAT].orEmpty()
         )

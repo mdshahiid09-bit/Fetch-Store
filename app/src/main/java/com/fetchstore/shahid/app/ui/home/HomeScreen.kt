@@ -1,5 +1,6 @@
 package com.fetchstore.shahid.app.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +93,10 @@ fun HomeScreen(
 ) {
     var selectedPlayTab by remember { mutableIntStateOf(0) }
     val playTabs = listOf("For you", "Top charts", "Categories", "Saved")
+    BackHandler(enabled = selectedPlayTab != 0) {
+        selectedPlayTab = 0
+        onCategorySelect("All")
+    }
     var showSortMenu by remember { mutableStateOf(false) }
     var showTrackDialog by remember { mutableStateOf(false) }
     var repoInput by remember { mutableStateOf("") }

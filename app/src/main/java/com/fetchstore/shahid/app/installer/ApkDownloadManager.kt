@@ -14,11 +14,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -35,9 +38,16 @@ class ApkDownloadManager @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeCalls = ConcurrentHashMap<String, Call>()
+    private val cancelledIds = ConcurrentHashMap.newKeySet<String>()
 
     private val _downloads = MutableStateFlow<Map<String, DownloadTask>>(emptyMap())
     val downloads: StateFlow<Map<String, DownloadTask>> = _downloads.asStateFlow()
+
+    fun isDownloading(appId: String): Boolean {
+        val status = _downloads.value[appId]?.status
+        return status == DownloadStatus.QUEUED || status == DownloadStatus.DOWNLOADING
+    }
 
     fun startDownload(
         appId: String,
@@ -48,7 +58,11 @@ class ApkDownloadManager @Inject constructor(
         onCompleted: ((File) -> Unit)? = null
     ) {
         if (url.isBlank()) return
-        activeJobs[appId]?.cancel()
+
+        // Cancel any previous in-flight download for this appId cleanly
+        activeCalls.remove(appId)?.cancel()
+        activeJobs.remove(appId)?.cancel()
+        cancelledIds.remove(appId)
 
         val initial = DownloadTask(
             appId = appId,
@@ -69,14 +83,24 @@ class ApkDownloadManager @Inject constructor(
             val safeName = "${packageName.replace('.', '_')}_${versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")}.apk"
             val outputFile = File(targetDir, safeName)
             val tempFile = File(targetDir, "$safeName.part")
+            if (tempFile.exists()) tempFile.delete()
+
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "FetchStore-Android")
+                .build()
+            val call = okHttpClient.newCall(request)
+            activeCalls[appId] = call
 
             try {
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", "FetchStore-Android")
-                    .build()
+                currentCoroutineContext().ensureActive()
+                if (appId in cancelledIds) throw CancellationException("Cancelled before connect")
 
-                okHttpClient.newCall(request).execute().use { response ->
+                call.execute().use { response ->
+                    currentCoroutineContext().ensureActive()
+                    if (appId in cancelledIds || call.isCanceled()) {
+                        throw CancellationException("Cancelled during connect")
+                    }
                     if (!response.isSuccessful) {
                         throw IllegalStateException("HTTP ${response.code} while downloading APK")
                     }
@@ -84,6 +108,7 @@ class ApkDownloadManager @Inject constructor(
                     val totalBytes = body.contentLength()
 
                     _downloads.update { map ->
+                        if (appId in cancelledIds) return@update map
                         val current = map[appId] ?: initial
                         map + (appId to current.copy(
                             status = DownloadStatus.DOWNLOADING,
@@ -100,17 +125,28 @@ class ApkDownloadManager @Inject constructor(
                             var bytesSinceLastEmit = 0L
 
                             while (true) {
+                                currentCoroutineContext().ensureActive()
+                                if (appId in cancelledIds || call.isCanceled()) {
+                                    throw CancellationException("Download cancelled by user")
+                                }
+
                                 val read = input.read(buffer)
                                 if (read == -1) break
+
+                                if (appId in cancelledIds || call.isCanceled()) {
+                                    throw CancellationException("Download cancelled by user")
+                                }
+
                                 output.write(buffer, 0, read)
                                 downloaded += read
                                 bytesSinceLastEmit += read
 
                                 val now = System.currentTimeMillis()
                                 val elapsed = now - lastEmitTime
-                                if (elapsed >= 250L) {
+                                if (elapsed >= 220L) {
                                     val speed = (bytesSinceLastEmit * 1000L) / elapsed.coerceAtLeast(1L)
                                     _downloads.update { map ->
+                                        if (appId in cancelledIds) return@update map
                                         val current = map[appId] ?: initial
                                         map + (appId to current.copy(
                                             status = DownloadStatus.DOWNLOADING,
@@ -128,11 +164,24 @@ class ApkDownloadManager @Inject constructor(
                         }
                     }
 
+                    // Final cancellation & integrity check before committing APK
+                    currentCoroutineContext().ensureActive()
+                    if (appId in cancelledIds || call.isCanceled()) {
+                        throw CancellationException("Download cancelled before finish")
+                    }
+                    if (totalBytes > 0L && tempFile.length() < totalBytes) {
+                        throw IllegalStateException("Incomplete download (${tempFile.length()} / $totalBytes bytes)")
+                    }
+
                     if (outputFile.exists()) outputFile.delete()
-                    tempFile.renameTo(outputFile)
+                    if (!tempFile.renameTo(outputFile)) {
+                        tempFile.copyTo(outputFile, overwrite = true)
+                        tempFile.delete()
+                    }
 
                     val finalSize = outputFile.length()
                     _downloads.update { map ->
+                        if (appId in cancelledIds) return@update map
                         val current = map[appId] ?: initial
                         map + (appId to current.copy(
                             status = DownloadStatus.COMPLETED,
@@ -159,28 +208,43 @@ class ApkDownloadManager @Inject constructor(
                         notifId = 2000 + (appId.hashCode() and 0x7FFF)
                     )
 
-                    onCompleted?.invoke(outputFile)
+                    if (appId !in cancelledIds) {
+                        onCompleted?.invoke(outputFile)
+                    }
                 }
             } catch (ce: CancellationException) {
-                tempFile.delete()
+                runCatching { tempFile.delete() }
                 _downloads.update { map ->
-                    val current = map[appId] ?: initial
+                    val current = map[appId] ?: return@update map
                     map + (appId to current.copy(
                         status = DownloadStatus.CANCELLED,
-                        speedBytesPerSec = 0L
+                        speedBytesPerSec = 0L,
+                        updatedAt = System.currentTimeMillis()
                     ))
                 }
             } catch (t: Throwable) {
-                tempFile.delete()
+                runCatching { tempFile.delete() }
+                val wasCancelled = appId in cancelledIds || call.isCanceled()
                 _downloads.update { map ->
                     val current = map[appId] ?: initial
-                    map + (appId to current.copy(
-                        status = DownloadStatus.FAILED,
-                        speedBytesPerSec = 0L,
-                        errorMessage = t.message ?: "Download failed"
-                    ))
+                    if (wasCancelled) {
+                        map + (appId to current.copy(
+                            status = DownloadStatus.CANCELLED,
+                            speedBytesPerSec = 0L,
+                            errorMessage = null,
+                            updatedAt = System.currentTimeMillis()
+                        ))
+                    } else {
+                        map + (appId to current.copy(
+                            status = DownloadStatus.FAILED,
+                            speedBytesPerSec = 0L,
+                            errorMessage = t.message ?: "Download failed",
+                            updatedAt = System.currentTimeMillis()
+                        ))
+                    }
                 }
             } finally {
+                activeCalls.remove(appId, call)
                 activeJobs.remove(appId)
             }
         }
@@ -188,11 +252,17 @@ class ApkDownloadManager @Inject constructor(
     }
 
     fun cancelDownload(appId: String) {
-        activeJobs[appId]?.cancel()
-        activeJobs.remove(appId)
+        cancelledIds.add(appId)
+        activeCalls.remove(appId)?.cancel()
+        activeJobs.remove(appId)?.cancel()
         _downloads.update { map ->
             val current = map[appId] ?: return@update map
-            map + (appId to current.copy(status = DownloadStatus.CANCELLED, speedBytesPerSec = 0L))
+            map + (appId to current.copy(
+                status = DownloadStatus.CANCELLED,
+                speedBytesPerSec = 0L,
+                errorMessage = null,
+                updatedAt = System.currentTimeMillis()
+            ))
         }
     }
 

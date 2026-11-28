@@ -31,7 +31,7 @@ class PackageInstallerHelper @Inject constructor(
         }
     }
 
-    fun installApk(apkFile: File, mode: InstallerMode = InstallerMode.PACKAGE_INSTALLER): Result<Unit> {
+    fun installApk(apkFile: File, mode: InstallerMode = InstallerMode.FILE_PROVIDER): Result<Unit> {
         if (!apkFile.exists()) {
             return Result.failure(IllegalArgumentException("APK file not found"))
         }
@@ -47,11 +47,7 @@ class PackageInstallerHelper @Inject constructor(
 
     private fun installViaSession(apkFile: File): Result<Unit> = runCatching {
         val packageInstaller = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-            }
-        }
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         val sessionId = packageInstaller.createSession(params)
         packageInstaller.openSession(sessionId).use { session ->
             session.openWrite("fetch_store_apk", 0, apkFile.length()).use { out ->
@@ -106,7 +102,6 @@ class PackageInstallerHelper @Inject constructor(
     fun launchApp(packageName: String): Boolean {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(launchIntent)
-        return true
+        return runCatching { context.startActivity(launchIntent) }.isSuccess
     }
 }

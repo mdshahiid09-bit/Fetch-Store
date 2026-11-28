@@ -2,6 +2,7 @@ package com.fetchstore.shahid.app.ui
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
@@ -77,6 +78,22 @@ fun FetchStoreRoot(
     var showInstallPermDialog by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // System Back Button / Gesture Navigation Integration
+    BackHandler(enabled = selectedAppId != null) {
+        viewModel.clearVariantOptions()
+        selectedAppId = null
+    }
+    BackHandler(enabled = selectedAppId == null && uiState.searchQuery.isNotBlank()) {
+        viewModel.onSearchQueryChanged("")
+    }
+    BackHandler(enabled = selectedAppId == null && uiState.searchQuery.isBlank() && uiState.selectedCategory != "All") {
+        viewModel.onCategorySelected("All")
+    }
+    BackHandler(enabled = selectedAppId == null && uiState.searchQuery.isBlank() && uiState.selectedCategory == "All" && currentTab != StoreTab.HOME) {
+        currentTab = StoreTab.HOME
+    }
+
 
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),

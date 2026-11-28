@@ -3,9 +3,12 @@ package com.fetchstore.shahid.app.ui.detail
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,17 +31,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -45,6 +52,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,7 +73,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -73,17 +81,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.fetchstore.shahid.app.domain.AppCatalogItem
 import com.fetchstore.shahid.app.domain.DownloadTask
 import com.fetchstore.shahid.app.domain.InstalledAppInfo
 import com.fetchstore.shahid.app.domain.ReleaseAssetOption
 import com.fetchstore.shahid.app.ui.components.AppActionState
 import com.fetchstore.shahid.app.ui.components.AppIconWithProgress
-import com.fetchstore.shahid.app.ui.components.ExpressiveWavyProgress
+import com.fetchstore.shahid.app.ui.components.ShimmerBox
 import com.fetchstore.shahid.app.ui.components.formatBytes
 import com.fetchstore.shahid.app.ui.components.formatSpeed
-import com.fetchstore.shahid.app.ui.components.rememberIconAccentColor
 import com.fetchstore.shahid.app.ui.components.resolveActionState
+
+private fun cleanMarkdownForPlayStore(raw: String): String {
+    return raw
+        .replace(Regex("!\\[[^\\]]*\\]\\([^)]*\\)"), "")
+        .replace(Regex("\\[([^\\]]+)\\]\\([^)]*\\)"), "$1")
+        .replace(Regex("(?m)^#{1,6}\\s*"), "")
+        .replace("**", "")
+        .replace("__", "")
+        .replace("`", "")
+        .replace(Regex("\\n{3,}"), "\n\n")
+        .trim()
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -108,23 +128,24 @@ fun AppDetailScreen(
     val context = LocalContext.current
     val actionState = resolveActionState(app, installed, download)
     var changelogExpanded by remember { mutableStateOf(false) }
+    var aboutExpanded by remember { mutableStateOf(false) }
     var zoomedScreenshot by remember { mutableStateOf<String?>(null) }
 
-    val accent = rememberIconAccentColor(
-        iconUrl = app.iconUrl,
-        fallback = MaterialTheme.colorScheme.primary
-    )
+    BackHandler(enabled = zoomedScreenshot != null) {
+        zoomedScreenshot = null
+    }
 
     LaunchedEffect(app.id) {
         onOpened()
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {},
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = accent.copy(alpha = 0.14f)
+                    containerColor = MaterialTheme.colorScheme.background
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -138,7 +159,7 @@ fun AppDetailScreen(
                     IconButton(onClick = onToggleBookmark) {
                         Icon(
                             imageVector = if (app.isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            contentDescription = "Bookmark",
+                            contentDescription = "Save to wishlist",
                             tint = if (app.isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -150,262 +171,326 @@ fun AppDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Dynamic Palette-Tinted Play Store Header
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                accent.copy(alpha = 0.14f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            // Exact Google Play Store App Header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier.padding(top = 4.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    AppIconWithProgress(
-                        iconUrl = app.iconUrl,
-                        appName = app.name,
-                        download = download,
-                        size = 82.dp
+                AppIconWithProgress(
+                    iconUrl = app.iconUrl,
+                    appName = app.name,
+                    download = download,
+                    size = 76.dp
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = app.name,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = app.developer,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    if (actionState == AppActionState.DOWNLOADING) {
                         Text(
-                            text = app.name,
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            text = "${download?.progressPercent ?: 0}% of ${formatBytes(download?.totalBytes ?: app.apkSizeBytes)} • ${formatSpeed(download?.speedBytesPerSec ?: 0L)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    } else {
                         Text(
-                            text = app.developer,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = app.packageName,
+                            text = "Open source • No ads • Verified GitHub",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
-            Column(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+            // Exact Google Play Store Horizontal Stats Row with Vertical Dividers
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                // Play Store Stats Strip
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth()
+                PlayStatColumn(title = "v${app.versionName}", subtitle = "Version")
+                VerticalDivider(modifier = Modifier.height(26.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                PlayStatColumn(title = formatBytes(app.apkSizeBytes), subtitle = "Size")
+                VerticalDivider(modifier = Modifier.height(26.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                PlayStatColumn(
+                    title = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64",
+                    subtitle = "Architecture"
+                )
+                VerticalDivider(modifier = Modifier.height(26.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                PlayStatColumn(title = "FOSS", subtitle = "Open Source")
+                VerticalDivider(modifier = Modifier.height(26.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                PlayStatColumn(title = app.category, subtitle = "Category")
+            }
+
+            // Exact Google Play Store Primary Action Buttons
+            if (actionState == AppActionState.DOWNLOADING) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
+                    OutlinedButton(
+                        onClick = onCancelDownload,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 14.dp, horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
+                            .weight(1f)
+                            .height(46.dp),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
-                        StatBadge(title = "v${app.versionName}", label = "Latest")
-                        StatBadge(title = formatBytes(app.apkSizeBytes), label = "APK Size")
-                        StatBadge(
-                            title = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64",
-                            label = "Device ABI"
-                        )
-                        StatBadge(title = app.category, label = "Category")
+                        Text("Cancel", fontWeight = FontWeight.SemiBold)
                     }
-                }
-
-                // Expressive Action Area
-                if (actionState == AppActionState.DOWNLOADING) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Downloading ${app.name}...", style = MaterialTheme.typography.labelLarge)
-                            Text(
-                                text = "${download?.progressPercent ?: 0}% • ${formatSpeed(download?.speedBytesPerSec ?: 0L)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        ExpressiveWavyProgress(
-                            progress = (download?.progressPercent ?: 0) / 100f
-                        )
-                        OutlinedButton(
-                            onClick = onCancelDownload,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Cancel Download")
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = onPrimaryAction,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp),
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            val (icon, text) = when (actionState) {
-                                AppActionState.UPDATE -> Icons.Rounded.SystemUpdateAlt to "Update to v${app.versionName}"
-                                AppActionState.OPEN -> Icons.Rounded.OpenInNew to "Open App"
-                                else -> Icons.Rounded.Download to "Install"
-                            }
-                            Icon(icon, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(text, style = MaterialTheme.typography.labelLarge)
-                        }
-                        if (!app.githubRepo.isNullOrBlank()) {
-                            FilledTonalButton(
-                                onClick = onLoadVariants,
-                                modifier = Modifier.height(54.dp),
-                                shape = RoundedCornerShape(50),
-                                contentPadding = PaddingValues(horizontal = 16.dp)
-                            ) {
-                                Icon(Icons.Rounded.Layers, contentDescription = "APK Variants")
-                            }
-                        }
-                    }
-                }
-
-                // Interactive Screenshots Carousel
-                if (app.screenshots.isNotEmpty()) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(end = 8.dp)
-                    ) {
-                        items(app.screenshots, key = { it }) { shotUrl ->
-                            AsyncImage(
-                                model = shotUrl,
-                                contentDescription = "${app.name} screenshot",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .height(240.dp)
-                                    .width(136.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .clickable { zoomedScreenshot = shotUrl }
-                            )
-                        }
-                    }
-                }
-
-                // What's New / Changelog
-                if (app.changelog.isNotBlank()) {
-                    Card(
+                    Button(
+                        onClick = {},
+                        enabled = false,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .animateContentSize(),
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                            .weight(1f)
+                            .height(46.dp),
+                        shape = RoundedCornerShape(50)
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("What's New", style = MaterialTheme.typography.titleMedium)
-                                TextButton(onClick = { changelogExpanded = !changelogExpanded }) {
-                                    Text(if (changelogExpanded) "Show less" else "Expand")
-                                }
-                            }
-                            Text(
-                                text = app.changelog,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = if (changelogExpanded) Int.MAX_VALUE else 4,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text("${download?.progressPercent ?: 0}%", fontWeight = FontWeight.SemiBold)
                     }
                 }
-
-                // About Section + Tags
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("About this app", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = app.description.ifBlank { app.tagline },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (app.tags.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            app.tags.forEach { tag ->
-                                AssistChip(onClick = {}, label = { Text("#$tag") })
-                            }
-                        }
-                    }
-                }
-
-                // Source, Inspect APK & Share Actions
+            } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Button(
+                        onClick = onPrimaryAction,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        val (icon, text) = when (actionState) {
+                            AppActionState.UPDATE -> Icons.Rounded.SystemUpdateAlt to "Update"
+                            AppActionState.OPEN -> Icons.Rounded.OpenInNew to "Open"
+                            else -> Icons.Rounded.Download to "Install"
+                        }
+                        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(text, style = MaterialTheme.typography.labelLarge)
+                    }
                     if (!app.githubRepo.isNullOrBlank()) {
                         FilledTonalButton(
-                            onClick = {
-                                val url = "https://github.com/${app.githubRepo}"
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(16.dp)
+                            onClick = onLoadVariants,
+                            modifier = Modifier.height(48.dp),
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
                         ) {
-                            Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("GitHub")
-                        }
-                    }
-                    if (!downloadedFilePath.isNullOrBlank()) {
-                        FilledTonalButton(
-                            onClick = { onInspectApk(downloadedFilePath) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Inspect")
-                        }
-                        IconButton(onClick = { onShareApk(downloadedFilePath) }) {
-                            Icon(Icons.Rounded.Share, contentDescription = "Share APK")
+                            Icon(Icons.Rounded.Layers, contentDescription = "APK Variants")
                         }
                     }
                 }
-
-                Spacer(Modifier.height(18.dp))
             }
+
+            // Real Verified Screenshots Carousel (Auto-hides broken images, never shows blank grey boxes!)
+            if (app.screenshots.isNotEmpty()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(end = 8.dp)
+                ) {
+                    items(app.screenshots, key = { it }) { shotUrl ->
+                        SubcomposeAsyncImage(
+                            model = shotUrl,
+                            contentDescription = "${app.name} screenshot",
+                            contentScale = ContentScale.FillHeight,
+                            modifier = Modifier
+                                .height(236.dp)
+                                .widthIn(min = 110.dp, max = 320.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { zoomedScreenshot = shotUrl },
+                            loading = {
+                                ShimmerBox(
+                                    modifier = Modifier
+                                        .height(236.dp)
+                                        .width(132.dp),
+                                    cornerRadius = 14.dp
+                                )
+                            },
+                            error = {
+                                // Hide completely instead of drawing a broken grey box
+                                Spacer(Modifier.size(0.dp))
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Play Store "About this app" Section
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize()
+                    .clickable { aboutExpanded = !aboutExpanded },
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("About this app", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = "Expand about",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = app.description.ifBlank { app.tagline },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (aboutExpanded) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (app.tags.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        app.tags.forEach { tag ->
+                            AssistChip(
+                                onClick = {},
+                                label = { Text(tag) },
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Play Store "What's new" Section (Clean stripped Markdown)
+            val cleanChangelog = remember(app.changelog) { cleanMarkdownForPlayStore(app.changelog) }
+            if (cleanChangelog.isNotBlank()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize()
+                        .clickable { changelogExpanded = !changelogExpanded },
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("What's new", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (changelogExpanded) "Less" else "More",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Text(
+                        text = cleanChangelog,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (changelogExpanded) Int.MAX_VALUE else 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Exact Play Store "Data safety" Section
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Data safety", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Safety starts with understanding how developers collect and share your data. This app is open-source and fetched directly from its official GitHub release.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        DataSafetyRow(
+                            icon = Icons.Rounded.VerifiedUser,
+                            text = "Downloaded directly from github.com/${app.githubRepo ?: "source"}"
+                        )
+                        DataSafetyRow(
+                            icon = Icons.Rounded.Lock,
+                            text = "No Fetch Store tracking, ads, or intermediary servers"
+                        )
+                        DataSafetyRow(
+                            icon = Icons.Rounded.CheckCircleOutline,
+                            text = "APK signature & permissions inspectable offline"
+                        )
+                    }
+                }
+            }
+
+            // Source, Inspect APK & Share Actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!app.githubRepo.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            val url = "https://github.com/${app.githubRepo}"
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Source Code")
+                    }
+                }
+                if (!downloadedFilePath.isNullOrBlank()) {
+                    FilledTonalButton(
+                        onClick = { onInspectApk(downloadedFilePath) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Inspect APK")
+                    }
+                    IconButton(onClick = { onShareApk(downloadedFilePath) }) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Share APK")
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
         }
     }
 
-    // Fullscreen Screenshot Lightbox
     zoomedScreenshot?.let { shot ->
         Dialog(onDismissRequest = { zoomedScreenshot = null }) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = Color.Black
             ) {
                 AsyncImage(
@@ -414,14 +499,13 @@ fun AppDetailScreen(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(520.dp)
+                        .height(540.dp)
                         .clickable { zoomedScreenshot = null }
                 )
             }
         }
     }
 
-    // Multi-Architecture APK Variant Picker Dialog
     if (variantOptions.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = onDismissVariants,
@@ -468,17 +552,41 @@ fun AppDetailScreen(
 }
 
 @Composable
-private fun StatBadge(title: String, label: String) {
+private fun PlayStatColumn(title: String, subtitle: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
         Text(
-            text = label,
+            text = subtitle,
             style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun DataSafetyRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

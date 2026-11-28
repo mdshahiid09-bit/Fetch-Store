@@ -48,6 +48,10 @@ class StoreRepository @Inject constructor(
 
             apps.map { entity ->
                 val rel = entity.githubRepo?.let { releaseMap[it.lowercase()] }
+                val liveShots = rel?.screenshotsJoined?.split("|")?.filter { it.isNotBlank() }.orEmpty()
+                val catalogShots = entity.screenshotsJoined.split("|").filter { it.isNotBlank() }
+                val finalShots = if (liveShots.isNotEmpty()) liveShots else catalogShots
+
                 AppCatalogItem(
                     id = entity.id,
                     name = entity.name,
@@ -57,7 +61,7 @@ class StoreRepository @Inject constructor(
                     tagline = entity.tagline,
                     description = entity.description,
                     iconUrl = entity.iconUrl,
-                    screenshots = entity.screenshotsJoined.split("|").filter { it.isNotBlank() },
+                    screenshots = finalShots,
                     githubRepo = entity.githubRepo,
                     apkAssetMatch = entity.apkAssetMatch,
                     directApkUrl = entity.directApkUrl,
@@ -131,9 +135,35 @@ class StoreRepository @Inject constructor(
         }
     }
 
-    /**
-     * Orbit-style custom GitHub repo tracking: paste "owner/repo" or full GitHub URL.
-     */
+    private suspend fun discoverGithubScreenshots(
+        owner: String,
+        repo: String,
+        auth: String?
+    ): List<String> {
+        val candidatePaths = listOf(
+            "fastlane/metadata/android/en-US/images/phoneScreenshots",
+            "metadata/en-US/images/phoneScreenshots",
+            "screenshots",
+            "assets/screenshots"
+        )
+        val imageExts = listOf(".png", ".jpg", ".jpeg", ".webp")
+        for (path in candidatePaths) {
+            val items = runCatching {
+                gitHubApi.getRepoContents(owner, repo, path, auth)
+            }.getOrNull().orEmpty()
+            val urls = items
+                .filter { item ->
+                    item.type == "file" &&
+                        !item.downloadUrl.isNullOrBlank() &&
+                        imageExts.any { item.name.lowercase().endsWith(it) }
+                }
+                .mapNotNull { it.downloadUrl }
+                .take(8)
+            if (urls.isNotEmpty()) return urls
+        }
+        return emptyList()
+    }
+
     suspend fun trackCustomGithubRepo(rawInput: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val cleaned = rawInput.trim()
@@ -153,6 +183,7 @@ class StoreRepository @Inject constructor(
             val release = gitHubApi.getLatestRelease(owner, repoName, auth)
             val bestAsset = AbiMatcher.pickBestApkAsset(release.assets, ".apk")
                 ?: throw IllegalStateException("No .apk asset found in latest release of $slug")
+            val shots = discoverGithubScreenshots(owner, repoName, auth)
 
             val now = System.currentTimeMillis()
             val version = VersionComparator.normalize(release.tagName.ifBlank { release.name ?: "1.0.0" })
@@ -165,7 +196,7 @@ class StoreRepository @Inject constructor(
                 tagline = "Tracked directly from github.com/$slug",
                 description = release.body?.take(500).orEmpty().ifBlank { "Open-source app tracked from GitHub repository $slug." },
                 iconUrl = "https://github.com/$owner.png?size=200",
-                screenshotsJoined = "",
+                screenshotsJoined = shots.joinToString("|"),
                 githubRepo = slug,
                 apkAssetMatch = ".apk",
                 directApkUrl = bestAsset.browserDownloadUrl,
@@ -186,6 +217,7 @@ class StoreRepository @Inject constructor(
                 assetName = bestAsset.name,
                 apkSizeBytes = bestAsset.size,
                 publishedAt = release.publishedAt,
+                screenshotsJoined = shots.joinToString("|"),
                 fetchedAt = now
             )
 
@@ -221,6 +253,8 @@ class StoreRepository @Inject constructor(
 
             val release = gitHubApi.getLatestRelease(owner, repoName, auth)
             val bestAsset = AbiMatcher.pickBestApkAsset(release.assets, app.apkAssetMatch)
+            val shots = discoverGithubScreenshots(owner, repoName, auth)
+
             val entity = CachedReleaseEntity(
                 repoKey = repo,
                 tagName = release.tagName.ifBlank { release.name ?: app.versionName },
@@ -229,6 +263,7 @@ class StoreRepository @Inject constructor(
                 assetName = bestAsset?.name.orEmpty(),
                 apkSizeBytes = bestAsset?.size ?: 0L,
                 publishedAt = release.publishedAt,
+                screenshotsJoined = shots.joinToString("|"),
                 fetchedAt = now
             )
             dao.upsertRelease(entity)
@@ -281,7 +316,7 @@ class StoreRepository @Inject constructor(
                 currentVersion = currentClean,
                 latestVersion = latestClean,
                 releaseNotes = release.body?.takeIf { it.isNotBlank() }
-                    ?: "New Fetch Store update v$latestClean is ready with upgraded Play Store + Material 3 Expressive UI.",
+                    ?: "New Fetch Store update v$latestClean is ready with Play Store UI polish and fixes.",
                 apkDownloadUrl = bestApk.browserDownloadUrl,
                 apkSizeBytes = bestApk.size,
                 releasePageUrl = release.htmlUrl,

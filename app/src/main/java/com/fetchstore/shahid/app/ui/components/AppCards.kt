@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,22 +88,62 @@ fun AppIconWithProgress(
     val isDownloading = download != null &&
         (download.status == DownloadStatus.DOWNLOADING || download.status == DownloadStatus.QUEUED)
 
+    // Exact Google Play Store animation: icon shrinks cleanly INSIDE the circular ring with zero corner overlap
+    val innerIconSize by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (isDownloading) size * 0.60f else size,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+        ),
+        label = "playStoreIconSize"
+    )
+    val cornerRadius by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (isDownloading) innerIconSize / 2 else (size * 0.22f),
+        label = "playStoreIconCorner"
+    )
+    val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = (download?.progressPercent ?: 0) / 100f,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 240),
+        label = "playStoreRingProgress"
+    )
+
     Box(
         modifier = Modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
+        if (isDownloading) {
+            if ((download?.progressPercent ?: 0) > 0) {
+                CircularProgressIndicator(
+                    progress = { animatedProgress },
+                    modifier = Modifier.size(size),
+                    strokeWidth = 3.5.dp,
+                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(size),
+                    strokeWidth = 3.5.dp,
+                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            }
+        }
+
         SubcomposeAsyncImage(
             model = iconUrl,
             contentDescription = "$appName icon",
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(if (isDownloading) size - 8.dp else size)
-                .clip(RoundedCornerShape(18.dp))
+                .size(innerIconSize)
+                .clip(RoundedCornerShape(cornerRadius))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             error = {
                 Box(
                     modifier = Modifier
-                        .size(size)
+                        .size(innerIconSize)
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
@@ -114,24 +155,6 @@ fun AppIconWithProgress(
                 }
             }
         )
-
-        if (isDownloading) {
-            if (download!!.progressPercent > 0) {
-                CircularProgressIndicator(
-                    progress = { download.progressPercent / 100f },
-                    modifier = Modifier.size(size),
-                    strokeWidth = 3.5.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            } else {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(size),
-                    strokeWidth = 3.5.dp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
     }
 }
 

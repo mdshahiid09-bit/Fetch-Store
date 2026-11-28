@@ -22,6 +22,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
@@ -39,7 +40,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -48,6 +51,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fetchstore.shahid.app.domain.AppCatalogItem
 import com.fetchstore.shahid.app.domain.DownloadTask
@@ -85,12 +90,14 @@ fun HomeScreen(
     onPrimaryAction: (AppCatalogItem) -> Unit,
     onCancelDownload: (String) -> Unit
 ) {
+    var selectedPlayTab by remember { mutableIntStateOf(0) }
+    val playTabs = listOf("For you", "Top charts", "Categories", "Saved")
     var showSortMenu by remember { mutableStateOf(false) }
     var showTrackDialog by remember { mutableStateOf(false) }
     var repoInput by remember { mutableStateOf("") }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Play Store Floating Search Bar + Track Repo Action
+        // Exact Google Play Store Search Bar Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -101,8 +108,8 @@ fun HomeScreen(
             Surface(
                 modifier = Modifier.weight(1f),
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                tonalElevation = 2.dp
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                tonalElevation = 1.dp
             ) {
                 Row(
                     modifier = Modifier
@@ -119,7 +126,7 @@ fun HomeScreen(
                     TextField(
                         value = uiState.searchQuery,
                         onValueChange = onSearchChange,
-                        placeholder = { Text("Search Fetch Store...") },
+                        placeholder = { Text("Search apps & repos") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                         colors = TextFieldDefaults.colors(
@@ -143,25 +150,36 @@ fun HomeScreen(
 
             FilledTonalIconButton(
                 onClick = { showTrackDialog = true },
-                modifier = Modifier.size(50.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = "Track GitHub Repo")
             }
         }
 
-        // Category Filter Chips
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(bottom = 8.dp)
-        ) {
-            items(uiState.categories, key = { it }) { category ->
-                FilterChip(
-                    selected = uiState.selectedCategory == category,
-                    onClick = { onCategorySelect(category) },
-                    label = { Text(category) },
-                    shape = RoundedCornerShape(50)
-                )
+        // Exact Google Play Store Sub-Tabs Bar
+        if (uiState.searchQuery.isBlank()) {
+            ScrollableTabRow(
+                selectedTabIndex = selectedPlayTab,
+                edgePadding = 16.dp,
+                containerColor = MaterialTheme.colorScheme.background,
+                divider = {}
+            ) {
+                playTabs.forEachIndexed { idx, title ->
+                    Tab(
+                        selected = selectedPlayTab == idx,
+                        onClick = {
+                            selectedPlayTab = idx
+                            if (idx == 0) onCategorySelect("All")
+                            if (idx == 3) onCategorySelect("Saved")
+                        },
+                        text = {
+                            Text(
+                                text = title,
+                                fontWeight = if (selectedPlayTab == idx) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        }
+                    )
+                }
             }
         }
 
@@ -172,21 +190,20 @@ fun HomeScreen(
         ) {
             when {
                 uiState.isLoading && uiState.apps.isEmpty() -> {
-                    // Expressive Shimmer Loading Skeletons
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        ShimmerBox(modifier = Modifier.fillMaxWidth().height(190.dp), cornerRadius = 28.dp)
+                        ShimmerBox(modifier = Modifier.fillMaxWidth().height(185.dp), cornerRadius = 24.dp)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             repeat(3) {
-                                ShimmerBox(modifier = Modifier.weight(1f).height(110.dp), cornerRadius = 22.dp)
+                                ShimmerBox(modifier = Modifier.weight(1f).height(110.dp), cornerRadius = 20.dp)
                             }
                         }
                         repeat(4) {
-                            ShimmerBox(modifier = Modifier.fillMaxWidth().height(76.dp), cornerRadius = 20.dp)
+                            ShimmerBox(modifier = Modifier.fillMaxWidth().height(72.dp), cornerRadius = 18.dp)
                         }
                     }
                 }
@@ -214,17 +231,161 @@ fun HomeScreen(
                         }
                     }
                 }
-                else -> {
-                    val showPlayStoreShowcase = uiState.searchQuery.isBlank() &&
-                        uiState.selectedCategory == "All" &&
-                        uiState.featuredApps.isNotEmpty()
-
+                uiState.searchQuery.isNotBlank() -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        if (showPlayStoreShowcase) {
+                        item(key = "search_count") {
+                            Text(
+                                text = "Results (${uiState.filteredApps.size})",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        items(uiState.filteredApps, key = { it.id }) { app ->
+                            PlayStoreAppRow(
+                                app = app,
+                                installed = uiState.installedApps[app.packageName],
+                                download = downloads[app.id],
+                                compactMode = settings.compactMode,
+                                smoothAnimations = settings.smoothAnimations,
+                                hapticsEnabled = settings.hapticFeedback,
+                                onOpenDetail = { onOpenDetail(app) },
+                                onPrimaryAction = { onPrimaryAction(app) },
+                                onCancelDownload = { onCancelDownload(app.id) }
+                            )
+                        }
+                    }
+                }
+                selectedPlayTab == 1 -> {
+                    // Play Store "Top charts" Tab
+                    LazyColumn(
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        item(key = "top_charts_title") {
+                            Text("Top free open-source", style = MaterialTheme.typography.titleMedium)
+                        }
+                        items(uiState.apps.size, key = { "rank_${uiState.apps[it].id}" }) { idx ->
+                            val app = uiState.apps[idx]
+                            TopChartRow(
+                                rank = idx + 1,
+                                app = app,
+                                installed = uiState.installedApps[app.packageName],
+                                download = downloads[app.id],
+                                smoothAnimations = settings.smoothAnimations,
+                                hapticsEnabled = settings.hapticFeedback,
+                                onOpenDetail = { onOpenDetail(app) },
+                                onPrimaryAction = { onPrimaryAction(app) }
+                            )
+                        }
+                    }
+                }
+                selectedPlayTab == 2 -> {
+                    // Play Store "Categories" Tab
+                    val catGroups = uiState.apps.groupBy { it.category }.entries.toList()
+                    val palette = listOf(
+                        Color(0xFF01875F),
+                        Color(0xFF0B57D0),
+                        Color(0xFF7C3AED),
+                        Color(0xFFD97706),
+                        Color(0xFFDB2777)
+                    )
+                    LazyColumn(
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        item(key = "cat_grid") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                catGroups.chunked(2).forEachIndexed { rIdx, pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        pair.forEachIndexed { cIdx, (catName, list) ->
+                                            CategoryBentoTile(
+                                                category = catName,
+                                                count = list.size,
+                                                color = palette[(rIdx * 2 + cIdx) % palette.size],
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    onCategorySelect(catName)
+                                                    selectedPlayTab = 0
+                                                }
+                                            )
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                selectedPlayTab == 3 -> {
+                    // Play Store "Saved / Wishlist" Tab
+                    val savedApps = uiState.apps.filter { it.isBookmarked }
+                    LazyColumn(
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        if (savedApps.isEmpty()) {
+                            item(key = "empty_saved") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 48.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Tap the bookmark icon on any app to save it here.",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        } else {
+                            items(savedApps, key = { "saved_${it.id}" }) { app ->
+                                PlayStoreAppRow(
+                                    app = app,
+                                    installed = uiState.installedApps[app.packageName],
+                                    download = downloads[app.id],
+                                    compactMode = settings.compactMode,
+                                    smoothAnimations = settings.smoothAnimations,
+                                    hapticsEnabled = settings.hapticFeedback,
+                                    onOpenDetail = { onOpenDetail(app) },
+                                    onPrimaryAction = { onPrimaryAction(app) },
+                                    onCancelDownload = { onCancelDownload(app.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    // Play Store "For you" Main Feed
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        // Optional active category filter pill if user clicked a category
+                        if (uiState.selectedCategory != "All" && uiState.selectedCategory != "Saved") {
+                            item(key = "active_cat_chip") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = { onCategorySelect("All") },
+                                        label = { Text("${uiState.selectedCategory} ✕") }
+                                    )
+                                }
+                            }
+                        } else if (uiState.featuredApps.isNotEmpty()) {
                             item(key = "hero_carousel") {
                                 val featured = uiState.featuredApps
                                 val pagerState = rememberPagerState(pageCount = { featured.size })
@@ -278,13 +439,25 @@ fun HomeScreen(
                                 }
                             }
 
-                            // Play Store "Recommended for You" Swimlane
-                            item(key = "swimlane_header") {
-                                Text(
-                                    text = "Recommended for You",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.padding(top = 4.dp)
-                                )
+                            item(key = "suggested_header") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Suggested for you",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    IconButton(onClick = { selectedPlayTab = 1 }) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.ArrowForward,
+                                            contentDescription = "See top charts",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
                             }
 
                             item(key = "swimlane_row") {
@@ -301,87 +474,18 @@ fun HomeScreen(
                                     }
                                 }
                             }
-
-                            // Play Store "Top Charts" Numbered Spotlight
-                            item(key = "top_charts_header") {
-                                Text(
-                                    text = "Top Open-Source Charts",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.padding(top = 6.dp)
-                                )
-                            }
-
-                            val topCharts = uiState.apps.take(4)
-                            items(topCharts.size, key = { "chart_${topCharts[it].id}" }) { idx ->
-                                val app = topCharts[idx]
-                                TopChartRow(
-                                    rank = idx + 1,
-                                    app = app,
-                                    installed = uiState.installedApps[app.packageName],
-                                    download = downloads[app.id],
-                                    smoothAnimations = settings.smoothAnimations,
-                                    hapticsEnabled = settings.hapticFeedback,
-                                    onOpenDetail = { onOpenDetail(app) },
-                                    onPrimaryAction = { onPrimaryAction(app) }
-                                )
-                            }
-
-                            // Vibrant Category Bento Grid
-                            val catGroups = uiState.apps.groupBy { it.category }.entries.toList().take(4)
-                            if (catGroups.size >= 2) {
-                                item(key = "bento_cats") {
-                                    val palette = listOf(
-                                        Color(0xFF1A56DB),
-                                        Color(0xFF007A43),
-                                        Color(0xFF8B5CF6),
-                                        Color(0xFFD97706)
-                                    )
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text(
-                                            text = "Browse by Category",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            modifier = Modifier.padding(top = 6.dp)
-                                        )
-                                        catGroups.chunked(2).forEachIndexed { rowIdx, pair ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                pair.forEachIndexed { colIdx, (catName, list) ->
-                                                    CategoryBentoTile(
-                                                        category = catName,
-                                                        count = list.size,
-                                                        color = palette[(rowIdx * 2 + colIdx) % palette.size],
-                                                        modifier = Modifier.weight(1f),
-                                                        onClick = { onCategorySelect(catName) }
-                                                    )
-                                                }
-                                                if (pair.size == 1) Spacer(Modifier.weight(1f))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                         }
 
-                        // Explore All Header + Sort Picker
                         item(key = "all_apps_header") {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (uiState.searchQuery.isNotBlank()) {
-                                        "Results (${uiState.filteredApps.size})"
-                                    } else if (uiState.selectedCategory == "All") {
-                                        "Explore All Apps"
-                                    } else {
-                                        uiState.selectedCategory
-                                    },
-                                    style = MaterialTheme.typography.titleMedium
+                                    text = if (uiState.selectedCategory == "All") "All open-source apps" else uiState.selectedCategory,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                                 Box {
                                     TextButton(onClick = { showSortMenu = true }) {
@@ -407,35 +511,18 @@ fun HomeScreen(
                             }
                         }
 
-                        if (uiState.filteredApps.isEmpty()) {
-                            item(key = "empty_filter") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 36.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "No matching apps found.",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        } else {
-                            items(uiState.filteredApps, key = { it.id }) { app ->
-                                PlayStoreAppRow(
-                                    app = app,
-                                    installed = uiState.installedApps[app.packageName],
-                                    download = downloads[app.id],
-                                    compactMode = settings.compactMode,
-                                    smoothAnimations = settings.smoothAnimations,
-                                    hapticsEnabled = settings.hapticFeedback,
-                                    onOpenDetail = { onOpenDetail(app) },
-                                    onPrimaryAction = { onPrimaryAction(app) },
-                                    onCancelDownload = { onCancelDownload(app.id) }
-                                )
-                            }
+                        items(uiState.filteredApps, key = { it.id }) { app ->
+                            PlayStoreAppRow(
+                                app = app,
+                                installed = uiState.installedApps[app.packageName],
+                                download = downloads[app.id],
+                                compactMode = settings.compactMode,
+                                smoothAnimations = settings.smoothAnimations,
+                                hapticsEnabled = settings.hapticFeedback,
+                                onOpenDetail = { onOpenDetail(app) },
+                                onPrimaryAction = { onPrimaryAction(app) },
+                                onCancelDownload = { onCancelDownload(app.id) }
+                            )
                         }
                     }
                 }

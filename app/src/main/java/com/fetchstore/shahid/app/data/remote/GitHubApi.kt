@@ -11,4 +11,12 @@ interface GitHubApi {
         @Path("repo") repo: String,
         @Header("Authorization") authHeader: String? = null
     ): GitHubReleaseDto
+
+    @GET("repos/{owner}/{repo}/contents/{path}")
+    suspend fun getRepoContents(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path(value = "path", encoded = true) path: String,
+        @Header("Authorization") authHeader: String? = null
+    ): List<GitHubContentDto>
 }

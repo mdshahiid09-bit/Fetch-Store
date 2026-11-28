@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "updatedAt": "2026-11-28T00:00:00Z",
-  "minStoreVersion": "2.0.0",
+  "minStoreVersion": "2.1.0",
   "apps": [
     {
       "id": "localsend",
@@ -13,7 +13,8 @@
       "description": "LocalSend is a free, open-source cross-platform alternative to AirDrop. Share files, folders, and text securely over your local Wi-Fi network without internet, accounts, or cloud servers.",
       "iconUrl": "https://raw.githubusercontent.com/localsend/localsend/main/app/assets/img/logo-512.png",
       "screenshots": [
-        "https://raw.githubusercontent.com/localsend/localsend/main/app/assets/img/logo-512.png"
+        "https://localsend.org/img/screenshot-iphone.webp",
+        "https://localsend.org/img/screenshot-pc.webp"
       ],
       "githubRepo": "localsend/localsend",
       "apkAssetMatch": ".apk",
@@ -38,11 +39,7 @@
       "tagline": "Material 3 video & audio downloader powered by yt-dlp",
       "description": "Seal is a sleek Jetpack Compose & Material You media downloader for Android built around yt-dlp, supporting playlists, subtitles, embedded thumbnails, and custom download templates.",
       "iconUrl": "https://raw.githubusercontent.com/JunkFood02/Seal/master/fastlane/metadata/android/en-US/images/icon.png",
-      "screenshots": [
-        "https://raw.githubusercontent.com/JunkFood02/Seal/master/fastlane/metadata/android/en-US/images/phoneScreenshots/1.png",
-        "https://raw.githubusercontent.com/JunkFood02/Seal/master/fastlane/metadata/android/en-US/images/phoneScreenshots/2.png",
-        "https://raw.githubusercontent.com/JunkFood02/Seal/master/fastlane/metadata/android/en-US/images/phoneScreenshots/3.png"
-      ],
+      "screenshots": [],
       "githubRepo": "JunkFood02/Seal",
       "apkAssetMatch": ".apk",
       "directApkUrl": null,
@@ -66,10 +63,7 @@
       "tagline": "Lightweight, privacy-friendly streaming client for Android",
       "description": "NewPipe lets you watch videos, play audio in the background, use picture-in-picture, and download media without ads, Google Play Services, or tracking.",
       "iconUrl": "https://raw.githubusercontent.com/TeamNewPipe/NewPipe/dev/assets/new_pipe_icon_5.png",
-      "screenshots": [
-        "https://raw.githubusercontent.com/TeamNewPipe/NewPipe/dev/fastlane/metadata/android/en-US/images/phoneScreenshots/00.png",
-        "https://raw.githubusercontent.com/TeamNewPipe/NewPipe/dev/fastlane/metadata/android/en-US/images/phoneScreenshots/01.png"
-      ],
+      "screenshots": [],
       "githubRepo": "TeamNewPipe/NewPipe",
       "apkAssetMatch": ".apk",
       "directApkUrl": null,
@@ -93,10 +87,7 @@
       "tagline": "Expressive Material 3 weather app with 50+ open sources",
       "description": "Breezy Weather is a feature-rich open-source Android weather client with clean visualizations, air quality charts, precipitation alerts, and customizable Material You widgets.",
       "iconUrl": "https://raw.githubusercontent.com/breezy-weather/breezy-weather/main/fastlane/metadata/android/en-US/images/icon.png",
-      "screenshots": [
-        "https://raw.githubusercontent.com/breezy-weather/breezy-weather/main/fastlane/metadata/android/en-US/images/phoneScreenshots/1.png",
-        "https://raw.githubusercontent.com/breezy-weather/breezy-weather/main/fastlane/metadata/android/en-US/images/phoneScreenshots/2.png"
-      ],
+      "screenshots": [],
       "githubRepo": "breezy-weather/breezy-weather",
       "apkAssetMatch": ".apk",
       "directApkUrl": null,

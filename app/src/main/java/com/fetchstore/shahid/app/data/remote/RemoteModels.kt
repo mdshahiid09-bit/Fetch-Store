@@ -49,3 +49,10 @@ data class GitHubAssetDto(
     val size: Long = 0L,
     @SerialName("browser_download_url") val browserDownloadUrl: String = ""
 )
+
+@Serializable
+data class GitHubContentDto(
+    val name: String = "",
+    val type: String = "",
+    @SerialName("download_url") val downloadUrl: String? = null
+)

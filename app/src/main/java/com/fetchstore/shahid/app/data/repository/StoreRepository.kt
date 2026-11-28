@@ -130,11 +130,11 @@ class StoreRepository @Inject constructor(
 
     suspend fun forceFullRefresh(extraAdminRepos: List<String> = emptyList()): Result<Int> = withContext(Dispatchers.IO) {
         val liveRepos = firebaseService.fetchAdminRepositoriesOnce()
+        val catalogResult = syncAllCatalogs((extraAdminRepos + liveRepos).distinct())
         val liveApps = firebaseService.fetchFirebaseAppsOnce()
         if (liveApps.isNotEmpty()) {
             upsertFirebaseApps(liveApps)
         }
-        val catalogResult = syncAllCatalogs((extraAdminRepos + liveRepos).distinct())
         val total = (catalogResult.getOrDefault(0) + liveApps.size).coerceAtLeast(liveApps.size)
         if (catalogResult.isSuccess || liveApps.isNotEmpty()) Result.success(total) else catalogResult
     }
@@ -186,7 +186,14 @@ class StoreRepository @Inject constructor(
             }
 
             if (merged.isNotEmpty()) {
-                dao.upsertApps(merged.values.toList())
+                val liveFirebaseIds = dao.observeApps().first()
+                    .filter { it.sourceCatalogUrl == "firebase_rtdb" }
+                    .map { it.id }
+                    .toSet()
+                val toInsert = merged.values.filter { it.id !in liveFirebaseIds }
+                if (toInsert.isNotEmpty()) {
+                    dao.upsertApps(toInsert)
+                }
             }
             merged.size
         }

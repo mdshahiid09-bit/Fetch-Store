@@ -394,8 +394,23 @@ class StoreRepository @Inject constructor(
             val pat = preferences.settingsFlow.first().githubPat
             val auth = pat.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
             val release = gitHubApi.getLatestRelease(parts[0], parts[1], auth)
+            if (release.prerelease) return@runCatching null
             val latestClean = VersionComparator.normalize(release.tagName.ifBlank { release.name.orEmpty() })
-            val currentClean = VersionComparator.normalize(BuildConfig.VERSION_NAME.substringBefore("-"))
+
+            val runtimeVersion = runCatching {
+                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.packageManager.getPackageInfo(
+                        context.packageName,
+                        PackageManager.PackageInfoFlags.of(0)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageInfo(context.packageName, 0)
+                }
+                pkgInfo.versionName
+            }.getOrNull() ?: BuildConfig.VERSION_NAME
+
+            val currentClean = VersionComparator.normalize(runtimeVersion.substringBefore("-"))
 
             if (latestClean.isBlank() || !VersionComparator.isNewer(latestClean, currentClean)) {
                 return@runCatching null

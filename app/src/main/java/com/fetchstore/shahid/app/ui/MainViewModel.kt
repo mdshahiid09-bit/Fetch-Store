@@ -398,8 +398,8 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             repository.checkForForcedStoreUpdate()
                 .onSuccess { updateInfo ->
+                    _uiState.update { it.copy(forcedStoreUpdate = updateInfo) }
                     if (updateInfo != null) {
-                        _uiState.update { it.copy(forcedStoreUpdate = updateInfo) }
                         NotificationHelper.showStoreUpdateNotification(context, updateInfo.latestVersion)
                     } else if (!silent) {
                         _events.send(UiEvent.ShowMessage("Fetch Store v${BuildConfig.VERSION_NAME} is up to date"))

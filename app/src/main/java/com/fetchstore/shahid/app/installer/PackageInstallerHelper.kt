@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.fetchstore.shahid.app.domain.ApkInspector
 import com.fetchstore.shahid.app.domain.InstallerMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -32,16 +33,20 @@ class PackageInstallerHelper @Inject constructor(
     }
 
     fun installApk(apkFile: File, mode: InstallerMode = InstallerMode.FILE_PROVIDER): Result<Unit> {
-        if (!apkFile.exists()) {
-            return Result.failure(IllegalArgumentException("APK file not found"))
+        if (!apkFile.exists() || apkFile.length() < 10_000L) {
+            return Result.failure(IllegalArgumentException("Downloaded APK is missing or incomplete. Please re-download."))
         }
-        return when (mode) {
-            InstallerMode.FILE_PROVIDER -> installViaFileProvider(apkFile)
-            InstallerMode.PACKAGE_INSTALLER, InstallerMode.SHIZUKU -> {
-                installViaSession(apkFile).recoverCatching {
-                    installViaFileProvider(apkFile).getOrThrow()
-                }
-            }
+
+        val inspected = runCatching { ApkInspector.inspect(context, apkFile) }.getOrNull()
+        val isSelfUpdate = inspected?.packageName == context.packageName
+
+        // Self-updates MUST use system FileProvider installer so OEMs don't kill the session silently before confirmation
+        if (isSelfUpdate || mode == InstallerMode.FILE_PROVIDER) {
+            return installViaFileProvider(apkFile)
+        }
+
+        return installViaSession(apkFile).recoverCatching {
+            installViaFileProvider(apkFile).getOrThrow()
         }
     }
 
@@ -78,6 +83,7 @@ class PackageInstallerHelper @Inject constructor(
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         context.startActivity(intent)
     }

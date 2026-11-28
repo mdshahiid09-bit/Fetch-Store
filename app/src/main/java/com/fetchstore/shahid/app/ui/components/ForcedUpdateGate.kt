@@ -34,10 +34,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,6 +79,7 @@ fun ForcedUpdateGate(
     onCancelDownload: () -> Unit,
     onInstallDownloaded: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val isDownloading = downloadTask?.status == DownloadStatus.DOWNLOADING ||
         downloadTask?.status == DownloadStatus.QUEUED
     val isCompleted = downloadTask?.status == DownloadStatus.COMPLETED &&
@@ -315,6 +320,13 @@ fun ForcedUpdateGate(
                         Spacer(Modifier.width(8.dp))
                         Text("Install Fetch Store v${updateInfo.latestVersion}", fontWeight = FontWeight.SemiBold)
                     }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Android will briefly close Fetch Store while replacing the APK. Reopen the app after tapping Update.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
                 } else {
                     if (isFailed) {
                         Text(
@@ -338,6 +350,18 @@ fun ForcedUpdateGate(
                             text = if (isFailed) "Retry Download" else "Download & Update Now",
                             fontWeight = FontWeight.SemiBold
                         )
+                    }
+                    if (updateInfo.releasePageUrl.startsWith("https://")) {
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.releasePageUrl)))
+                                }
+                            }
+                        ) {
+                            Text("Download manually from GitHub")
+                        }
                     }
                 }
             }

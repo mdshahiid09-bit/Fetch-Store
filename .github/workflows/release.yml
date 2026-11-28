@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Optional release tag (e.g. v2.0.0)'
+        description: 'Optional release tag (e.g. v3.4.0)'
         required: false
         default: ''
 
@@ -48,17 +48,23 @@ jobs:
       - name: Run Unit Tests
         run: gradle testDebugUnitTest --stacktrace
 
-      - name: Build Release APK
+      - name: Build Signed Release APK (Synced Tag Version)
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle assembleRelease --stacktrace
+        run: |
+          RAW_TAG=${GITHUB_REF_NAME:-${{ github.event.inputs.tag_name }}}
+          CLEAN_VER=${RAW_TAG#v}
+          CLEAN_VER=${CLEAN_VER:-3.4.0}
+          VER_CODE=$((10 + GITHUB_RUN_NUMBER))
+          echo "Building Fetch Store versionName=$CLEAN_VER versionCode=$VER_CODE"
+          gradle assembleRelease -PappVersionName="$CLEAN_VER" -PappVersionCode="$VER_CODE" --stacktrace
 
       - name: Rename Release APK
         run: |
           TAG_NAME=${GITHUB_REF_NAME:-${{ github.event.inputs.tag_name }}}
-          TAG_NAME=${TAG_NAME:-2.0.0}
+          TAG_NAME=${TAG_NAME:-3.4.0}
           cp app/build/outputs/apk/release/app-release.apk "Fetch-Store-v${TAG_NAME#v}.apk"
           ls -lh "Fetch-Store-v${TAG_NAME#v}.apk"
 

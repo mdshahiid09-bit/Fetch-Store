@@ -138,6 +138,7 @@ fun FetchStoreRoot(
                 refreshPermTick++
                 viewModel.refreshInstalledPackages()
                 viewModel.resumePendingInstallIfPermitted()
+                viewModel.checkForForcedStoreUpdate(silent = true)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

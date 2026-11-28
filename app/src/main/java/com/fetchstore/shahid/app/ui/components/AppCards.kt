@@ -45,7 +45,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -240,6 +243,9 @@ fun FeaturedHeroCard(
                         Text(
                             text = "v${app.versionName}",
                             style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
@@ -567,28 +573,26 @@ fun PlayStoreAppRow(
                         )
                     }
                     Spacer(Modifier.height(3.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = app.category,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "• v${app.versionName}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (app.apkSizeBytes > 0L) {
-                            Text(
-                                text = "• ${formatBytes(app.apkSizeBytes)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    val primaryColor = MaterialTheme.colorScheme.primary
+                    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    val metaText = buildAnnotatedString {
+                        withStyle(SpanStyle(color = primaryColor, fontWeight = FontWeight.Medium)) {
+                            append(app.category)
+                        }
+                        withStyle(SpanStyle(color = secondaryColor)) {
+                            append(" • v${app.versionName}")
+                            if (app.apkSizeBytes > 0L) {
+                                append(" • ${formatBytes(app.apkSizeBytes)}")
+                            }
                         }
                     }
+                    Text(
+                        text = metaText,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 Spacer(Modifier.width(10.dp))
 
@@ -620,7 +624,7 @@ fun PlayStoreAppRow(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("Update")
+                            Text("Update", maxLines = 1, softWrap = false)
                         }
                     }
                     AppActionState.OPEN -> {
@@ -635,7 +639,7 @@ fun PlayStoreAppRow(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("Open")
+                            Text("Open", maxLines = 1, softWrap = false)
                         }
                     }
                     AppActionState.INSTALL -> {
@@ -654,7 +658,7 @@ fun PlayStoreAppRow(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("Install")
+                            Text("Install", maxLines = 1, softWrap = false)
                         }
                     }
                 }

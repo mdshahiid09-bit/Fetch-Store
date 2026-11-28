@@ -83,7 +83,6 @@ fun FetchStoreRoot(
         onResult = {}
     )
 
-    // Request POST_NOTIFICATIONS cleanly on Android 13+ at first launch
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !NotificationHelper.hasNotificationPermission(context)
@@ -92,7 +91,6 @@ fun FetchStoreRoot(
         }
     }
 
-    // Refresh installed packages & resume pending APK install when returning from Settings
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -113,7 +111,6 @@ fun FetchStoreRoot(
         }
     }
 
-    // Forced In-App Store Update Gate (Blocks app until user updates)
     val forcedUpdate = uiState.forcedStoreUpdate
     if (forcedUpdate != null && forcedUpdate.isForced) {
         ForcedUpdateGate(
@@ -145,12 +142,19 @@ fun FetchStoreRoot(
             installed = uiState.installedApps[selectedApp.packageName],
             download = downloads[selectedApp.id],
             downloadedFilePath = activeFilePath,
-            onBack = { selectedAppId = null },
+            variantOptions = uiState.variantOptions,
+            onBack = {
+                viewModel.clearVariantOptions()
+                selectedAppId = null
+            },
             onOpened = { viewModel.onAppOpened(selectedApp) },
             onRefreshRelease = { viewModel.refreshAppRelease(selectedApp) },
             onToggleBookmark = { viewModel.toggleBookmark(selectedApp) },
             onPrimaryAction = { viewModel.onPrimaryAppAction(selectedApp) },
             onCancelDownload = { viewModel.cancelDownload(selectedApp.id) },
+            onLoadVariants = { viewModel.loadReleaseVariants(selectedApp) },
+            onPickVariant = { asset -> viewModel.downloadSpecificVariant(selectedApp, asset) },
+            onDismissVariants = viewModel::clearVariantOptions,
             onInspectApk = { viewModel.inspectApkFile(it) },
             onShareApk = { viewModel.shareApkFile(it) }
         )
@@ -207,6 +211,8 @@ fun FetchStoreRoot(
                             downloads = downloads,
                             onSearchChange = viewModel::onSearchQueryChanged,
                             onCategorySelect = viewModel::onCategorySelected,
+                            onSortSelect = viewModel::onSortModeSelected,
+                            onTrackGithubRepo = viewModel::trackGithubRepo,
                             onRefresh = { viewModel.syncCatalog(isPullRefresh = true) },
                             onOpenSettings = { currentTab = StoreTab.SETTINGS },
                             onOpenDetail = { selectedAppId = it.id },

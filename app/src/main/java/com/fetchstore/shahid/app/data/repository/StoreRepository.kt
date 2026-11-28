@@ -16,6 +16,7 @@ import com.fetchstore.shahid.app.data.remote.GitHubApi
 import com.fetchstore.shahid.app.domain.AbiMatcher
 import com.fetchstore.shahid.app.domain.AppCatalogItem
 import com.fetchstore.shahid.app.domain.InstalledAppInfo
+import com.fetchstore.shahid.app.domain.ReleaseAssetOption
 import com.fetchstore.shahid.app.domain.StoreUpdateInfo
 import com.fetchstore.shahid.app.domain.VersionComparator
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -70,7 +71,8 @@ class StoreRepository @Inject constructor(
                     publishedAt = rel?.publishedAt,
                     resolvedApkUrl = rel?.apkUrl?.takeIf { it.isNotBlank() } ?: entity.directApkUrl,
                     resolvedAssetName = rel?.assetName,
-                    isBookmarked = entity.id in bookmarkSet
+                    isBookmarked = entity.id in bookmarkSet,
+                    isCustomTracked = entity.sourceCatalogUrl == "custom_github"
                 )
             }
         }
@@ -129,6 +131,70 @@ class StoreRepository @Inject constructor(
         }
     }
 
+    /**
+     * Orbit-style custom GitHub repo tracking: paste "owner/repo" or full GitHub URL.
+     */
+    suspend fun trackCustomGithubRepo(rawInput: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleaned = rawInput.trim()
+                .removePrefix("https://github.com/")
+                .removePrefix("http://github.com/")
+                .removePrefix("github.com/")
+                .trim('/')
+                .split("/")
+            require(cleaned.size >= 2) { "Use format owner/repo (e.g. localsend/localsend)" }
+
+            val owner = cleaned[0]
+            val repoName = cleaned[1]
+            val slug = "$owner/$repoName"
+
+            val pat = preferences.settingsFlow.first().githubPat
+            val auth = pat.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
+            val release = gitHubApi.getLatestRelease(owner, repoName, auth)
+            val bestAsset = AbiMatcher.pickBestApkAsset(release.assets, ".apk")
+                ?: throw IllegalStateException("No .apk asset found in latest release of $slug")
+
+            val now = System.currentTimeMillis()
+            val version = VersionComparator.normalize(release.tagName.ifBlank { release.name ?: "1.0.0" })
+            val appEntity = CachedAppEntity(
+                id = "gh_${owner.lowercase()}_${repoName.lowercase()}",
+                name = repoName.replace('-', ' ').replace('_', ' '),
+                packageName = "github.${owner.lowercase()}.${repoName.lowercase()}",
+                developer = owner,
+                category = "Tracked",
+                tagline = "Tracked directly from github.com/$slug",
+                description = release.body?.take(500).orEmpty().ifBlank { "Open-source app tracked from GitHub repository $slug." },
+                iconUrl = "https://github.com/$owner.png?size=200",
+                screenshotsJoined = "",
+                githubRepo = slug,
+                apkAssetMatch = ".apk",
+                directApkUrl = bestAsset.browserDownloadUrl,
+                versionName = version,
+                versionCode = 1L,
+                changelog = release.body.orEmpty(),
+                tagsJoined = "github,tracked",
+                featured = false,
+                sourceCatalogUrl = "custom_github",
+                syncedAt = now
+            )
+
+            val releaseEntity = CachedReleaseEntity(
+                repoKey = slug,
+                tagName = version,
+                changelog = release.body.orEmpty(),
+                apkUrl = bestAsset.browserDownloadUrl,
+                assetName = bestAsset.name,
+                apkSizeBytes = bestAsset.size,
+                publishedAt = release.publishedAt,
+                fetchedAt = now
+            )
+
+            dao.upsertApps(listOf(appEntity))
+            dao.upsertRelease(releaseEntity)
+            appEntity.name
+        }
+    }
+
     suspend fun resolveLiveRelease(
         app: AppCatalogItem,
         forceRefresh: Boolean = false
@@ -170,11 +236,29 @@ class StoreRepository @Inject constructor(
         }
     }
 
-    /**
-     * Checks mdshahiid09-bit/Fetch-Store GitHub Releases for a newer store version.
-     * When a newer release exists with an APK asset, returns StoreUpdateInfo(isForced = true)
-     * so the Forced Update Gate triggers immediately in-app.
-     */
+    suspend fun fetchAllReleaseAssets(app: AppCatalogItem): Result<List<ReleaseAssetOption>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val repo = app.githubRepo?.trim().orEmpty()
+            val parts = repo.split("/")
+            if (parts.size != 2) return@runCatching emptyList()
+
+            val pat = preferences.settingsFlow.first().githubPat
+            val auth = pat.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
+            val release = gitHubApi.getLatestRelease(parts[0], parts[1], auth)
+            val best = AbiMatcher.pickBestApkAsset(release.assets, app.apkAssetMatch)
+            release.assets
+                .filter { it.name.lowercase().endsWith(".apk") }
+                .map { asset ->
+                    ReleaseAssetOption(
+                        name = asset.name,
+                        sizeBytes = asset.size,
+                        downloadUrl = asset.browserDownloadUrl,
+                        isRecommended = asset.name == best?.name
+                    )
+                }
+        }
+    }
+
     suspend fun checkForForcedStoreUpdate(): Result<StoreUpdateInfo?> = withContext(Dispatchers.IO) {
         runCatching {
             val parts = Constants.SELF_GITHUB_REPO.split("/")
@@ -197,7 +281,7 @@ class StoreRepository @Inject constructor(
                 currentVersion = currentClean,
                 latestVersion = latestClean,
                 releaseNotes = release.body?.takeIf { it.isNotBlank() }
-                    ?: "New Fetch Store update v$latestClean is ready with improvements and fixes.",
+                    ?: "New Fetch Store update v$latestClean is ready with upgraded Play Store + Material 3 Expressive UI.",
                 apkDownloadUrl = bestApk.browserDownloadUrl,
                 apkSizeBytes = bestApk.size,
                 releasePageUrl = release.htmlUrl,

@@ -1,6 +1,8 @@
 package com.fetchstore.shahid.app.ui
 
 import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.fetchstore.shahid.app.BuildConfig
 import com.fetchstore.shahid.app.core.NotificationHelper
 import com.fetchstore.shahid.app.data.local.DownloadHistoryEntity
@@ -12,6 +14,8 @@ import com.fetchstore.shahid.app.domain.AppCatalogItem
 import com.fetchstore.shahid.app.domain.DownloadTask
 import com.fetchstore.shahid.app.domain.InstalledAppInfo
 import com.fetchstore.shahid.app.domain.InstallerMode
+import com.fetchstore.shahid.app.domain.ReleaseAssetOption
+import com.fetchstore.shahid.app.domain.SortMode
 import com.fetchstore.shahid.app.domain.StoreUpdateInfo
 import com.fetchstore.shahid.app.domain.ThemeMode
 import com.fetchstore.shahid.app.domain.UserSettings
@@ -19,8 +23,6 @@ import com.fetchstore.shahid.app.domain.VersionComparator
 import com.fetchstore.shahid.app.installer.ApkDownloadManager
 import com.fetchstore.shahid.app.installer.InstallResultReceiver
 import com.fetchstore.shahid.app.installer.PackageInstallerHelper
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -53,8 +55,11 @@ data class MainUiState(
     val downloadHistory: List<DownloadHistoryEntity> = emptyList(),
     val searchQuery: String = "",
     val selectedCategory: String = "All",
+    val sortMode: SortMode = SortMode.FEATURED,
     val forcedStoreUpdate: StoreUpdateInfo? = null,
     val inspectionReport: ApkInspectionReport? = null,
+    val variantOptions: List<ReleaseAssetOption> = emptyList(),
+    val isLoadingVariants: Boolean = false,
     val pendingInstallApkPath: String? = null
 ) {
     val categories: List<String>
@@ -64,20 +69,28 @@ data class MainUiState(
         get() = apps.filter { it.featured }.ifEmpty { apps.take(4) }
 
     val filteredApps: List<AppCatalogItem>
-        get() = apps.filter { app ->
-            val catMatch = when (selectedCategory) {
-                "All" -> true
-                "Saved" -> app.isBookmarked
-                else -> app.category.equals(selectedCategory, ignoreCase = true)
+        get() {
+            val base = apps.filter { app ->
+                val catMatch = when (selectedCategory) {
+                    "All" -> true
+                    "Saved" -> app.isBookmarked
+                    else -> app.category.equals(selectedCategory, ignoreCase = true)
+                }
+                val q = searchQuery.trim()
+                val queryMatch = q.isEmpty() ||
+                    app.name.contains(q, ignoreCase = true) ||
+                    app.packageName.contains(q, ignoreCase = true) ||
+                    app.developer.contains(q, ignoreCase = true) ||
+                    app.tagline.contains(q, ignoreCase = true) ||
+                    app.tags.any { it.contains(q, ignoreCase = true) }
+                catMatch && queryMatch
             }
-            val q = searchQuery.trim()
-            val queryMatch = q.isEmpty() ||
-                app.name.contains(q, ignoreCase = true) ||
-                app.packageName.contains(q, ignoreCase = true) ||
-                app.developer.contains(q, ignoreCase = true) ||
-                app.tagline.contains(q, ignoreCase = true) ||
-                app.tags.any { it.contains(q, ignoreCase = true) }
-            catMatch && queryMatch
+            return when (sortMode) {
+                SortMode.FEATURED -> base.sortedByDescending { it.featured }
+                SortMode.NAME_ASC -> base.sortedBy { it.name.lowercase() }
+                SortMode.CATEGORY -> base.sortedBy { it.category.lowercase() }
+                SortMode.INSTALLED -> base.sortedByDescending { it.packageName in installedApps }
+            }
         }
 
     val updatableApps: List<AppCatalogItem>
@@ -108,7 +121,6 @@ class MainViewModel @Inject constructor(
         initialValue = UserSettings()
     )
 
-    // Isolated download progress flow (Orion optimization: avoids recomposing entire catalog)
     val downloads: StateFlow<Map<String, DownloadTask>> = downloadManager.downloads
 
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
@@ -184,6 +196,54 @@ class MainViewModel @Inject constructor(
                     _events.send(UiEvent.ShowMessage("Catalog sync failed: ${err.message ?: "Offline"}"))
                 }
         }
+    }
+
+    fun trackGithubRepo(repoInput: String) {
+        viewModelScope.launch {
+            _events.send(UiEvent.ShowMessage("Fetching latest release from GitHub..."))
+            repository.trackCustomGithubRepo(repoInput)
+                .onSuccess { name ->
+                    _events.send(UiEvent.ShowMessage("Added $name to Fetch Store"))
+                }
+                .onFailure { err ->
+                    _events.send(UiEvent.ShowMessage(err.message ?: "Could not track repository"))
+                }
+        }
+    }
+
+    fun loadReleaseVariants(app: AppCatalogItem) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingVariants = true, variantOptions = emptyList()) }
+            repository.fetchAllReleaseAssets(app)
+                .onSuccess { list ->
+                    _uiState.update { it.copy(isLoadingVariants = false, variantOptions = list) }
+                    if (list.isEmpty()) {
+                        _events.send(UiEvent.ShowMessage("No APK variants found on GitHub Releases"))
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoadingVariants = false) }
+                    _events.send(UiEvent.ShowMessage("Variant fetch failed: ${err.message}"))
+                }
+        }
+    }
+
+    fun clearVariantOptions() {
+        _uiState.update { it.copy(variantOptions = emptyList(), isLoadingVariants = false) }
+    }
+
+    fun downloadSpecificVariant(app: AppCatalogItem, asset: ReleaseAssetOption) {
+        clearVariantOptions()
+        downloadManager.startDownload(
+            appId = app.id,
+            appName = app.name,
+            packageName = app.packageName,
+            versionName = app.versionName,
+            url = asset.downloadUrl,
+            onCompleted = { file ->
+                installApkFile(file.absolutePath)
+            }
+        )
     }
 
     fun refreshInstalledPackages() {
@@ -267,6 +327,10 @@ class MainViewModel @Inject constructor(
         _uiState.update { it.copy(selectedCategory = category) }
     }
 
+    fun onSortModeSelected(mode: SortMode) {
+        _uiState.update { it.copy(sortMode = mode) }
+    }
+
     fun toggleBookmark(app: AppCatalogItem) {
         viewModelScope.launch {
             repository.toggleBookmark(app.id, app.isBookmarked)
@@ -327,9 +391,7 @@ class MainViewModel @Inject constructor(
         targets.forEach { startAppDownload(it) }
     }
 
-    fun cancelDownload(appId: String) {
-        downloadManager.cancelDownload(appId)
-    }
+    fun cancelDownload(appId: String) = downloadManager.cancelDownload(appId)
 
     fun retryDownload(appId: String) {
         downloadManager.retryDownload(appId) { file ->
@@ -393,7 +455,6 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    // Settings Actions
     fun cycleThemeMode() {
         viewModelScope.launch {
             val modes = ThemeMode.entries
@@ -402,7 +463,6 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { preferences.setThemeMode(mode) }
     fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { preferences.setDynamicColor(enabled) }
     fun setCompactMode(enabled: Boolean) = viewModelScope.launch { preferences.setCompactMode(enabled) }
     fun setHapticFeedback(enabled: Boolean) = viewModelScope.launch { preferences.setHapticFeedback(enabled) }

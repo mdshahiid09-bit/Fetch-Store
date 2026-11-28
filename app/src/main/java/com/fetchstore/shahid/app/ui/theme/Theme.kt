@@ -40,6 +40,19 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = DarkSurfaceVariant
 )
 
+private val DuskColors = darkColorScheme(
+    primary = DuskPrimary,
+    onPrimary = BrandOnPrimaryContainer,
+    primaryContainer = DuskPrimaryContainer,
+    onPrimaryContainer = BrandPrimaryContainer,
+    secondary = DarkSecondary,
+    secondaryContainer = DarkSecondaryContainer,
+    tertiary = BrandTertiaryContainer,
+    background = DuskBackground,
+    surface = DuskSurface,
+    surfaceVariant = DuskSurfaceVariant
+)
+
 @Composable
 fun FetchStoreTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -50,28 +63,35 @@ fun FetchStoreTheme(
     val useDark = when (themeMode) {
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
-        ThemeMode.DARK, ThemeMode.AMOLED -> true
+        ThemeMode.DARK, ThemeMode.DUSK, ThemeMode.AMOLED -> true
     }
 
     val context = LocalContext.current
-    val baseScheme = when {
+    val colorScheme = when {
+        themeMode == ThemeMode.DUSK -> DuskColors
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            val dynamic = if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (themeMode == ThemeMode.AMOLED) {
+                dynamic.copy(
+                    background = AmoledBlack,
+                    surface = AmoledBlack,
+                    surfaceContainerLowest = AmoledBlack,
+                    surfaceContainerLow = AmoledSurface,
+                    surfaceContainer = AmoledSurface
+                )
+            } else {
+                dynamic
+            }
         }
-        useDark -> DarkColors
-        else -> LightColors
-    }
-
-    val colorScheme = if (themeMode == ThemeMode.AMOLED) {
-        baseScheme.copy(
+        themeMode == ThemeMode.AMOLED -> DarkColors.copy(
             background = AmoledBlack,
             surface = AmoledBlack,
             surfaceContainerLowest = AmoledBlack,
             surfaceContainerLow = AmoledSurface,
             surfaceContainer = AmoledSurface
         )
-    } else {
-        baseScheme
+        useDark -> DarkColors
+        else -> LightColors
     }
 
     MaterialTheme(

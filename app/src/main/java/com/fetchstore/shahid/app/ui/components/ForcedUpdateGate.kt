@@ -23,7 +23,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -66,14 +65,14 @@ fun ForcedUpdateGate(
         ) {
             Box(
                 modifier = Modifier
-                    .size(84.dp)
+                    .size(88.dp)
                     .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SystemUpdate,
                     contentDescription = null,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(46.dp),
                     tint = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
@@ -89,7 +88,7 @@ fun ForcedUpdateGate(
             Spacer(Modifier.height(8.dp))
 
             Text(
-                text = "Fetch Store v${updateInfo.latestVersion} is now available on GitHub Releases. Please update in-app to continue.",
+                text = "Fetch Store v${updateInfo.latestVersion} is ready on GitHub Releases. Download and install in-app to continue.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -129,7 +128,7 @@ fun ForcedUpdateGate(
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -155,36 +154,20 @@ fun ForcedUpdateGate(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Downloading update...",
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        Text("Downloading update...", style = MaterialTheme.typography.labelLarge)
                         Text(
                             text = "${downloadTask?.progressPercent ?: 0}% • ${formatSpeed(downloadTask?.speedBytesPerSec ?: 0L)}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    if ((downloadTask?.progressPercent ?: 0) > 0) {
-                        LinearProgressIndicator(
-                            progress = { (downloadTask?.progressPercent ?: 0) / 100f },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                        )
-                    } else {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(10.dp))
+                    ExpressiveWavyProgress(progress = (downloadTask?.progressPercent ?: 0) / 100f)
+                    Spacer(Modifier.height(16.dp))
                     OutlinedButton(
                         onClick = onCancelDownload,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp)
+                        shape = RoundedCornerShape(50)
                     ) {
                         Text("Cancel Download")
                     }
@@ -195,7 +178,7 @@ fun ForcedUpdateGate(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp),
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(50)
                 ) {
                     Icon(Icons.Rounded.InstallMobile, contentDescription = null)
                     Spacer(Modifier.size(8.dp))
@@ -216,7 +199,7 @@ fun ForcedUpdateGate(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp),
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(50)
                 ) {
                     Icon(Icons.Rounded.Download, contentDescription = null)
                     Spacer(Modifier.size(8.dp))

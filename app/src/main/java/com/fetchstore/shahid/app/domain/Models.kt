@@ -4,7 +4,15 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
     DARK("Dark"),
+    DUSK("Dusk"),
     AMOLED("AMOLED")
+}
+
+enum class SortMode(val label: String) {
+    FEATURED("Featured"),
+    NAME_ASC("Name A-Z"),
+    CATEGORY("Category"),
+    INSTALLED("Installed First")
 }
 
 enum class InstallerMode(val label: String, val subtitle: String) {
@@ -12,6 +20,13 @@ enum class InstallerMode(val label: String, val subtitle: String) {
     FILE_PROVIDER("System Intent", "Open APK via FileProvider prompt"),
     SHIZUKU("Shizuku (Ready)", "Silent installs when Shizuku is granted")
 }
+
+data class ReleaseAssetOption(
+    val name: String,
+    val sizeBytes: Long,
+    val downloadUrl: String,
+    val isRecommended: Boolean = false
+)
 
 data class AppCatalogItem(
     val id: String,
@@ -35,7 +50,8 @@ data class AppCatalogItem(
     val publishedAt: String? = null,
     val resolvedApkUrl: String? = null,
     val resolvedAssetName: String? = null,
-    val isBookmarked: Boolean = false
+    val isBookmarked: Boolean = false,
+    val isCustomTracked: Boolean = false
 )
 
 enum class DownloadStatus {

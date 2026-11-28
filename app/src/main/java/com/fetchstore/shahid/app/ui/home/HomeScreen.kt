@@ -52,6 +52,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -329,13 +330,15 @@ fun HomeScreen(
             }
         }
 
+        val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefresh,
+            state = pullState,
             modifier = Modifier.fillMaxSize()
         ) {
             when {
-                (uiState.isLoading && uiState.apps.isEmpty()) || (uiState.isRefreshing && uiState.apps.isEmpty()) -> {
+                uiState.isRefreshing || (uiState.isLoading && uiState.apps.isEmpty()) -> {
                     HomeShimmerSkeleton()
                 }
                 uiState.apps.isEmpty() && uiState.errorMessage != null -> {

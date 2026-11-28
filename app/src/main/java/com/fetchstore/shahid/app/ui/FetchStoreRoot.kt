@@ -270,6 +270,7 @@ fun FetchStoreRoot(
             download = downloads[selectedApp.id],
             downloadedFilePath = activeFilePath,
             variantOptions = uiState.variantOptions,
+            isRefreshing = uiState.isRefreshingDetail,
             onBack = {
                 viewModel.clearVariantOptions()
                 selectedAppId = null
@@ -368,7 +369,9 @@ fun FetchStoreRoot(
                             onInspectPath = viewModel::inspectApkFile,
                             onSharePath = viewModel::shareApkFile,
                             onDeleteHistory = { pendingDeleteHistory = it },
-                            onDeleteAllHistory = viewModel::deleteAllHistoryApks
+                            onDeleteAllHistory = viewModel::deleteAllHistoryApks,
+                            isRefreshing = uiState.isRefreshingDownloads,
+                            onRefresh = viewModel::refreshDownloadsTab
                         )
 
                         StoreTab.SETTINGS -> SettingsScreen(

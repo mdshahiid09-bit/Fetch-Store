@@ -224,4 +224,53 @@ class FirebaseStoreService @Inject constructor() {
             listeners.forEach { (ref, listener) -> ref.removeEventListener(listener) }
         }
     }
+
+    /**
+     * One-shot live fetch of /apps for Pull-to-Refresh.
+     */
+    suspend fun fetchFirebaseAppsOnce(): List<RemoteAppItem> = runCatching {
+        val snapshot = database.getReference("apps").get().await()
+        val items = mutableListOf<RemoteAppItem>()
+        for (child in snapshot.children) {
+            val enabled = child.child("enabled").getValue(Boolean::class.java) ?: true
+            if (!enabled) continue
+            val id = child.child("id").getValue(String::class.java)?.takeIf { it.isNotBlank() } ?: child.key ?: continue
+            val name = child.child("name").getValue(String::class.java)?.takeIf { it.isNotBlank() } ?: continue
+            val pkg = child.child("packageName").getValue(String::class.java)?.takeIf { it.isNotBlank() } ?: continue
+            val screenshots = child.child("screenshots").children.mapNotNull { it.getValue(String::class.java) }.filter { it.isNotBlank() }
+            val tags = child.child("tags").children.mapNotNull { it.getValue(String::class.java) }.filter { it.isNotBlank() }
+            items += RemoteAppItem(
+                id = id,
+                name = name,
+                packageName = pkg,
+                developer = child.child("developer").getValue(String::class.java).orEmpty().ifBlank { "Developer" },
+                category = child.child("category").getValue(String::class.java).orEmpty().ifBlank { "Utilities" },
+                tagline = child.child("tagline").getValue(String::class.java).orEmpty(),
+                description = child.child("description").getValue(String::class.java).orEmpty(),
+                iconUrl = child.child("iconUrl").getValue(String::class.java).orEmpty(),
+                screenshots = screenshots,
+                githubRepo = child.child("githubRepo").getValue(String::class.java)?.takeIf { it.isNotBlank() },
+                apkAssetMatch = child.child("apkAssetMatch").getValue(String::class.java).orEmpty().ifBlank { ".apk" },
+                directApkUrl = child.child("directApkUrl").getValue(String::class.java)?.takeIf { it.isNotBlank() },
+                versionName = child.child("versionName").getValue(String::class.java).orEmpty().ifBlank { "1.0.0" },
+                versionCode = child.child("versionCode").getValue(Long::class.java) ?: 1L,
+                changelog = child.child("changelog").getValue(String::class.java).orEmpty(),
+                tags = tags,
+                featured = child.child("featured").getValue(Boolean::class.java) ?: false
+            )
+        }
+        items
+    }.getOrDefault(emptyList())
+
+    /**
+     * One-shot live fetch of /repositories for Pull-to-Refresh.
+     */
+    suspend fun fetchAdminRepositoriesOnce(): List<String> = runCatching {
+        val snapshot = database.getReference("repositories").get().await()
+        snapshot.children.mapNotNull { child ->
+            val enabled = child.child("enabled").getValue(Boolean::class.java) ?: true
+            val url = child.child("url").getValue(String::class.java)?.trim().orEmpty()
+            if (enabled && url.startsWith("https://")) url else null
+        }
+    }.getOrDefault(emptyList())
 }

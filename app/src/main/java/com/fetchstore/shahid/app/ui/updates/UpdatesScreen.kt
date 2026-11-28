@@ -26,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,9 +53,11 @@ fun UpdatesScreen(
     val updatable = uiState.updatableApps
     val upToDate = uiState.installedCatalogApps.filter { app -> updatable.none { it.id == app.id } }
 
+    val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = uiState.isCheckingUpdates,
         onRefresh = onCheckUpdates,
+        state = pullState,
         modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
@@ -82,7 +85,7 @@ fun UpdatesScreen(
                 }
             }
 
-            if (uiState.isCheckingUpdates && uiState.installedCatalogApps.isEmpty()) {
+            if (uiState.isCheckingUpdates) {
                 items(4, key = { "upd_shimmer_$it" }) {
                     ShimmerAppRowSkeleton()
                 }

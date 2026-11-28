@@ -140,6 +140,12 @@ fun AppIconWithProgress(
                 .size(innerIconSize)
                 .clip(RoundedCornerShape(cornerRadius))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
+            loading = {
+                ShimmerBox(
+                    modifier = Modifier.size(innerIconSize),
+                    cornerRadius = cornerRadius
+                )
+            },
             error = {
                 Box(
                     modifier = Modifier

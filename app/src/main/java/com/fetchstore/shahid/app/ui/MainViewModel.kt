@@ -29,6 +29,7 @@ import com.fetchstore.shahid.app.installer.PackageInstallerHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,6 +55,8 @@ data class MainUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isCheckingUpdates: Boolean = false,
+    val isRefreshingDetail: Boolean = false,
+    val isRefreshingDownloads: Boolean = false,
     val errorMessage: String? = null,
     val apps: List<AppCatalogItem> = emptyList(),
     val installedApps: Map<String, InstalledAppInfo> = emptyMap(),
@@ -240,6 +243,7 @@ class MainViewModel @Inject constructor(
 
     fun syncCatalog(isPullRefresh: Boolean = true) {
         viewModelScope.launch {
+            val startMs = System.currentTimeMillis()
             _uiState.update {
                 it.copy(
                     isRefreshing = isPullRefresh,
@@ -247,9 +251,26 @@ class MainViewModel @Inject constructor(
                     errorMessage = null
                 )
             }
-            repository.syncAllCatalogs(adminRepoUrls)
-                .onSuccess {
+            val installed = repository.scanInstalledPackages()
+            _uiState.update { it.copy(installedApps = installed) }
+
+            val result = if (isPullRefresh) {
+                repository.forceFullRefresh(adminRepoUrls)
+            } else {
+                repository.syncAllCatalogs(adminRepoUrls)
+            }
+
+            if (isPullRefresh) {
+                val elapsed = System.currentTimeMillis() - startMs
+                if (elapsed < 450L) delay(450L - elapsed)
+            }
+
+            result
+                .onSuccess { count ->
                     _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+                    if (isPullRefresh) {
+                        _events.send(UiEvent.ShowMessage("Refreshed • $count apps synced"))
+                    }
                 }
                 .onFailure { err ->
                     _uiState.update {
@@ -259,10 +280,21 @@ class MainViewModel @Inject constructor(
                             errorMessage = if (it.apps.isEmpty()) err.message ?: "Unable to sync catalog" else null
                         )
                     }
-                    if (_uiState.value.apps.isEmpty()) {
-                        _events.send(UiEvent.ShowMessage("Catalog sync failed: ${err.message ?: "Offline"}"))
+                    if (isPullRefresh || _uiState.value.apps.isEmpty()) {
+                        _events.send(UiEvent.ShowMessage("Refresh failed: ${err.message ?: "Check internet"}"))
                     }
                 }
+        }
+    }
+
+    fun refreshDownloadsTab() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshingDownloads = true) }
+            val installed = repository.scanInstalledPackages()
+            _uiState.update { it.copy(installedApps = installed) }
+            delay(380L)
+            _uiState.update { it.copy(isRefreshingDownloads = false) }
+            _events.send(UiEvent.ShowMessage("Downloads & storage refreshed"))
         }
     }
 
@@ -407,14 +439,23 @@ class MainViewModel @Inject constructor(
 
     fun refreshAppRelease(app: AppCatalogItem) {
         viewModelScope.launch {
-            repository.resolveLiveRelease(app, forceRefresh = true)
-                .onSuccess { _events.send(UiEvent.ShowMessage("Synced latest GitHub release for ${app.name}")) }
+            val startMs = System.currentTimeMillis()
+            _uiState.update { it.copy(isRefreshingDetail = true) }
+            val installed = repository.scanInstalledPackages()
+            _uiState.update { it.copy(installedApps = installed) }
+            val res = repository.resolveLiveRelease(app, forceRefresh = true)
+            val elapsed = System.currentTimeMillis() - startMs
+            if (elapsed < 400L) delay(400L - elapsed)
+            _uiState.update { it.copy(isRefreshingDetail = false) }
+            res
+                .onSuccess { _events.send(UiEvent.ShowMessage("Synced latest release for ${app.name}")) }
                 .onFailure { _events.send(UiEvent.ShowMessage("Could not refresh release: ${it.message}")) }
         }
     }
 
     fun checkInstalledAppUpdates(notifyUser: Boolean = false) {
         viewModelScope.launch {
+            val startMs = System.currentTimeMillis()
             _uiState.update { it.copy(isCheckingUpdates = true) }
             val installed = repository.scanInstalledPackages()
             _uiState.update { it.copy(installedApps = installed) }
@@ -422,10 +463,18 @@ class MainViewModel @Inject constructor(
             tracked.forEach { app ->
                 repository.resolveLiveRelease(app, forceRefresh = !notifyUser)
             }
+            val elapsed = System.currentTimeMillis() - startMs
+            if (!notifyUser && elapsed < 450L) delay(450L - elapsed)
             _uiState.update { it.copy(isCheckingUpdates = false) }
             val updatesCount = _uiState.value.updatableApps.size
             if (notifyUser && updatesCount > 0) {
                 NotificationHelper.showAppUpdatesNotification(context, updatesCount)
+            } else if (!notifyUser) {
+                _events.send(
+                    UiEvent.ShowMessage(
+                        if (updatesCount > 0) "$updatesCount update(s) ready" else "All ${tracked.size} tracked apps are up to date"
+                    )
+                )
             }
         }
     }

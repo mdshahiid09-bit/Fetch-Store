@@ -64,6 +64,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,6 +115,7 @@ fun AppDetailScreen(
     download: DownloadTask?,
     downloadedFilePath: String?,
     variantOptions: List<ReleaseAssetOption>,
+    isRefreshing: Boolean = false,
     onBack: () -> Unit,
     onOpened: () -> Unit,
     onRefreshRelease: () -> Unit,
@@ -167,10 +170,44 @@ fun AppDetailScreen(
             )
         }
     ) { padding ->
-        Column(
+        val pullState = rememberPullToRefreshState()
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefreshRelease,
+            state = pullState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+        ) {
+        if (isRefreshing) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    ShimmerBox(modifier = Modifier.size(76.dp), cornerRadius = 18.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ShimmerBox(modifier = Modifier.width(180.dp).height(20.dp), cornerRadius = 8.dp)
+                        ShimmerBox(modifier = Modifier.width(120.dp).height(14.dp), cornerRadius = 6.dp)
+                    }
+                }
+                ShimmerBox(modifier = Modifier.fillMaxWidth().height(54.dp), cornerRadius = 16.dp)
+                ShimmerBox(modifier = Modifier.fillMaxWidth().height(48.dp), cornerRadius = 50.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ShimmerBox(modifier = Modifier.width(136.dp).height(220.dp), cornerRadius = 16.dp)
+                    ShimmerBox(modifier = Modifier.width(136.dp).height(220.dp), cornerRadius = 16.dp)
+                }
+                ShimmerBox(modifier = Modifier.fillMaxWidth().height(110.dp), cornerRadius = 16.dp)
+            }
+        } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -484,6 +521,8 @@ fun AppDetailScreen(
             }
 
             Spacer(Modifier.height(24.dp))
+        }
+        }
         }
     }
 

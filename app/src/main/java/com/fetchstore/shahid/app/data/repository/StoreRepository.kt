@@ -128,6 +128,17 @@ class StoreRepository @Inject constructor(
 
     fun observeDownloadHistory(): Flow<List<DownloadHistoryEntity>> = dao.observeDownloadHistory()
 
+    suspend fun forceFullRefresh(extraAdminRepos: List<String> = emptyList()): Result<Int> = withContext(Dispatchers.IO) {
+        val liveRepos = firebaseService.fetchAdminRepositoriesOnce()
+        val liveApps = firebaseService.fetchFirebaseAppsOnce()
+        if (liveApps.isNotEmpty()) {
+            upsertFirebaseApps(liveApps)
+        }
+        val catalogResult = syncAllCatalogs((extraAdminRepos + liveRepos).distinct())
+        val total = (catalogResult.getOrDefault(0) + liveApps.size).coerceAtLeast(liveApps.size)
+        if (catalogResult.isSuccess || liveApps.isNotEmpty()) Result.success(total) else catalogResult
+    }
+
     suspend fun syncAllCatalogs(extraAdminRepos: List<String> = emptyList()): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val localUrls = preferences.settingsFlow.first().catalogUrls.ifEmpty {
@@ -141,7 +152,8 @@ class StoreRepository @Inject constructor(
 
             for (url in allUrls) {
                 runCatching {
-                    val payload = catalogApi.fetchCatalog(url)
+                    val freshUrl = if (url.contains("?")) "$url&t=$now" else "$url?t=$now"
+                    val payload = catalogApi.fetchCatalog(freshUrl)
                     anySuccess = true
                     payload.apps.forEach { item ->
                         merged[item.id] = CachedAppEntity(

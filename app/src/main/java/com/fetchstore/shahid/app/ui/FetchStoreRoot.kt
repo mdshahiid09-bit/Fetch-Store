@@ -272,6 +272,7 @@ fun FetchStoreRoot(
             downloadedFilePath = activeFilePath,
             variantOptions = uiState.variantOptions,
             isRefreshing = uiState.isRefreshingDetail,
+            snackbarHostState = snackbarHostState,
             onBack = {
                 viewModel.clearVariantOptions()
                 selectedAppId = null

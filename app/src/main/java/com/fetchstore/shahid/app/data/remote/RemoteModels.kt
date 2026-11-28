@@ -47,6 +47,7 @@ data class GitHubReleaseDto(
 data class GitHubAssetDto(
     val name: String = "",
     val size: Long = 0L,
+    @SerialName("download_count") val downloadCount: Long = 0L,
     @SerialName("browser_download_url") val browserDownloadUrl: String = ""
 )
 
@@ -55,4 +56,9 @@ data class GitHubContentDto(
     val name: String = "",
     val type: String = "",
     @SerialName("download_url") val downloadUrl: String? = null
+)
+
+@Serializable
+data class GitHubRepoInfoDto(
+    @SerialName("stargazers_count") val stargazersCount: Int = 0
 )

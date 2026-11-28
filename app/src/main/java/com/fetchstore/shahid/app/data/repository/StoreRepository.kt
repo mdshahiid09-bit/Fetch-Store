@@ -116,6 +116,8 @@ class StoreRepository @Inject constructor(
                     tags = entity.tagsJoined.split(",").filter { it.isNotBlank() },
                     featured = entity.featured,
                     apkSizeBytes = rel?.apkSizeBytes ?: 0L,
+                    starsCount = rel?.starsCount ?: 0,
+                    downloadCount = rel?.downloadCount ?: 0L,
                     publishedAt = rel?.publishedAt,
                     resolvedApkUrl = rel?.apkUrl?.takeIf { it.isNotBlank() } ?: entity.directApkUrl,
                     resolvedAssetName = rel?.assetName,
@@ -308,6 +310,11 @@ class StoreRepository @Inject constructor(
                 syncedAt = now
             )
 
+            val stars = runCatching { gitHubApi.getRepoInfo(owner, repoName, auth).stargazersCount }.getOrDefault(0)
+            val apkDownloads = release.assets
+                .filter { it.name.lowercase().endsWith(".apk") }
+                .sumOf { it.downloadCount }
+
             val releaseEntity = CachedReleaseEntity(
                 repoKey = slug,
                 tagName = version,
@@ -317,6 +324,8 @@ class StoreRepository @Inject constructor(
                 apkSizeBytes = bestAsset.size,
                 publishedAt = release.publishedAt,
                 screenshotsJoined = shots.joinToString("|"),
+                starsCount = stars,
+                downloadCount = apkDownloads,
                 fetchedAt = now
             )
 
@@ -353,6 +362,10 @@ class StoreRepository @Inject constructor(
             val release = gitHubApi.getLatestRelease(owner, repoName, auth)
             val bestAsset = AbiMatcher.pickBestApkAsset(release.assets, app.apkAssetMatch)
             val shots = discoverGithubScreenshots(owner, repoName, auth)
+            val stars = runCatching { gitHubApi.getRepoInfo(owner, repoName, auth).stargazersCount }.getOrDefault(0)
+            val apkDownloads = release.assets
+                .filter { it.name.lowercase().endsWith(".apk") }
+                .sumOf { it.downloadCount }
 
             val entity = CachedReleaseEntity(
                 repoKey = repo,
@@ -363,6 +376,8 @@ class StoreRepository @Inject constructor(
                 apkSizeBytes = bestAsset?.size ?: 0L,
                 publishedAt = release.publishedAt,
                 screenshotsJoined = shots.joinToString("|"),
+                starsCount = stars,
+                downloadCount = apkDownloads,
                 fetchedAt = now
             )
             dao.upsertRelease(entity)

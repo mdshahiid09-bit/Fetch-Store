@@ -58,6 +58,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -85,6 +87,7 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import com.fetchstore.shahid.app.domain.AppCatalogItem
+import com.fetchstore.shahid.app.domain.DownloadStatus
 import com.fetchstore.shahid.app.domain.DownloadTask
 import com.fetchstore.shahid.app.domain.InstalledAppInfo
 import com.fetchstore.shahid.app.domain.ReleaseAssetOption
@@ -264,6 +267,14 @@ fun AppDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
+                if (app.starsCount > 0) {
+                    PlayStatColumn(title = "★ ${formatCompactCount(app.starsCount.toLong())}", subtitle = "GitHub Stars")
+                    VerticalDivider(modifier = Modifier.height(26.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                if (app.downloadCount > 0L) {
+                    PlayStatColumn(title = formatCompactCount(app.downloadCount), subtitle = "Downloads")
+                    VerticalDivider(modifier = Modifier.height(26.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                }
                 PlayStatColumn(title = "v${app.versionName}", subtitle = "Version")
                 VerticalDivider(modifier = Modifier.height(26.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 PlayStatColumn(title = formatBytes(app.apkSizeBytes), subtitle = "Size")
@@ -336,6 +347,21 @@ fun AppDetailScreen(
                             Icon(Icons.Rounded.Layers, contentDescription = "APK Variants")
                         }
                     }
+                }
+            }
+
+            if (download?.status == DownloadStatus.FAILED && !download.errorMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Download failed: ${download.errorMessage}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
                 }
             }
 
@@ -629,4 +655,10 @@ private fun DataSafetyRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+private fun formatCompactCount(value: Long): String = when {
+    value >= 1_000_000L -> String.format("%.1fM", value / 1_000_000.0)
+    value >= 1_000L -> String.format("%.1fk", value / 1_000.0)
+    else -> value.toString()
 }

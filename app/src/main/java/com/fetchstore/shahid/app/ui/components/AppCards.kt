@@ -584,6 +584,14 @@ fun PlayStoreAppRow(
                             if (app.apkSizeBytes > 0L) {
                                 append(" • ${formatBytes(app.apkSizeBytes)}")
                             }
+                            if (app.starsCount > 0) {
+                                val s = when {
+                                    app.starsCount >= 1_000_000 -> String.format("%.1fM", app.starsCount / 1_000_000.0)
+                                    app.starsCount >= 1_000 -> String.format("%.1fk", app.starsCount / 1_000.0)
+                                    else -> app.starsCount.toString()
+                                }
+                                append(" • ★ $s")
+                            }
                         }
                     }
                     Text(

@@ -516,16 +516,25 @@ class MainViewModel @Inject constructor(
     fun startAppDownload(app: AppCatalogItem) {
         if (downloadManager.isDownloading(app.id)) return
         viewModelScope.launch {
-            var apkUrl = app.resolvedApkUrl ?: app.directApkUrl
+            var apkUrl = app.resolvedApkUrl?.trim()?.takeIf { it.startsWith("http") }
             var version = app.versionName
+            var usedLiveGithub = false
 
             if (apkUrl.isNullOrBlank() && !app.githubRepo.isNullOrBlank()) {
-                _events.send(UiEvent.ShowMessage("Resolving latest APK from GitHub..."))
+                _events.send(UiEvent.ShowMessage("Resolving latest APK for ${app.name}..."))
                 val release = repository.resolveLiveRelease(app, forceRefresh = true).getOrNull()
-                apkUrl = release?.apkUrl
-                if (!release?.tagName.isNullOrBlank()) {
-                    version = VersionComparator.normalize(release!!.tagName)
+                val liveUrl = release?.apkUrl?.trim()?.takeIf { it.startsWith("http") }
+                if (!liveUrl.isNullOrBlank()) {
+                    apkUrl = liveUrl
+                    usedLiveGithub = true
+                    if (!release.tagName.isBlank()) {
+                        version = VersionComparator.normalize(release.tagName)
+                    }
                 }
+            }
+
+            if (apkUrl.isNullOrBlank()) {
+                apkUrl = app.directApkUrl?.trim()?.takeIf { it.startsWith("http") }
             }
 
             if (apkUrl.isNullOrBlank()) {
@@ -541,6 +550,33 @@ class MainViewModel @Inject constructor(
                 url = apkUrl,
                 onCompleted = { file ->
                     installApkFile(file.absolutePath)
+                },
+                onFailed = { err ->
+                    viewModelScope.launch {
+                        if (!usedLiveGithub && !app.githubRepo.isNullOrBlank()) {
+                            _events.send(UiEvent.ShowMessage("Retrying via live GitHub release..."))
+                            val fallback = repository.resolveLiveRelease(app, forceRefresh = true).getOrNull()
+                            val fallbackUrl = fallback?.apkUrl?.trim()?.takeIf { it.startsWith("http") && it != apkUrl }
+                            if (!fallbackUrl.isNullOrBlank()) {
+                                val ver = fallback.tagName.takeIf { it.isNotBlank() }?.let(VersionComparator::normalize) ?: version
+                                downloadManager.startDownload(
+                                    appId = app.id,
+                                    appName = app.name,
+                                    packageName = app.packageName,
+                                    versionName = ver,
+                                    url = fallbackUrl,
+                                    onCompleted = { f -> installApkFile(f.absolutePath) },
+                                    onFailed = { e2 ->
+                                        viewModelScope.launch {
+                                            _events.send(UiEvent.ShowMessage("Download failed: $e2"))
+                                        }
+                                    }
+                                )
+                                return@launch
+                            }
+                        }
+                        _events.send(UiEvent.ShowMessage("Download failed: $err"))
+                    }
                 }
             )
         }

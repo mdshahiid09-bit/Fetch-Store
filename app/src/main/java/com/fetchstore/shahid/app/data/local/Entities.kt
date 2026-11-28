@@ -36,6 +36,8 @@ data class CachedReleaseEntity(
     val apkSizeBytes: Long,
     val publishedAt: String?,
     val screenshotsJoined: String = "",
+    val starsCount: Int = 0,
+    val downloadCount: Long = 0L,
     val fetchedAt: Long
 )
 

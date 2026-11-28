@@ -100,6 +100,8 @@ data class AppCatalogItem(
     val tags: List<String>,
     val featured: Boolean = false,
     val apkSizeBytes: Long = 0L,
+    val starsCount: Int = 0,
+    val downloadCount: Long = 0L,
     val publishedAt: String? = null,
     val resolvedApkUrl: String? = null,
     val resolvedAssetName: String? = null,

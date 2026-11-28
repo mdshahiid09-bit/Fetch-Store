@@ -1,6 +1,7 @@
 package com.fetchstore.shahid.app.ui.components
 
 import android.graphics.drawable.BitmapDrawable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -10,32 +11,39 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -48,8 +56,6 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.PI
-import kotlin.math.sin
 
 fun Modifier.springClick(
     enabled: Boolean = true,
@@ -98,7 +104,7 @@ fun segmentedCardShape(index: Int, total: Int): Shape {
 }
 
 /**
- * Material 3 Expressive-style animated wavy progress bar.
+ * Silky-smooth Material 3 Capsule Gradient Download Progress Bar with animated live sheen.
  */
 @Composable
 fun ExpressiveWavyProgress(
@@ -107,76 +113,100 @@ fun ExpressiveWavyProgress(
         .fillMaxWidth()
         .height(10.dp),
     color: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     animate: Boolean = true
 ) {
-    val transition = rememberInfiniteTransition(label = "wavyPhase")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "smoothProgress"
+    )
+    val transition = rememberInfiniteTransition(label = "barSheen")
+    val sheenX by transition.animateFloat(
+        initialValue = -200f,
+        targetValue = 900f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
+            animation = tween(durationMillis = 1350, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "phase"
+        label = "sheenX"
     )
 
-    Canvas(modifier = modifier) {
-        val midY = size.height / 2f
-        val stroke = 3.5.dp.toPx()
-        val clamped = progress.coerceIn(0f, 1f)
-        val activeWidth = size.width * clamped
-
-        // Background track
-        drawLine(
-            color = trackColor,
-            start = Offset(0f, midY),
-            end = Offset(size.width, midY),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round
-        )
-
-        if (activeWidth > 2f) {
-            val path = Path()
-            val amplitude = if (animate && clamped < 0.99f) size.height * 0.28f else 0f
-            val wavelength = 28.dp.toPx()
-            val step = 4f
-            var x = 0f
-            path.moveTo(0f, midY)
-            while (x <= activeWidth) {
-                val y = midY + sin((x / wavelength) * 2f * PI.toFloat() - phase) * amplitude
-                path.lineTo(x, y)
-                x += step
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(trackColor)
+    ) {
+        if (animatedProgress > 0.005f) {
+            val fillBrush = if (animate) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        color,
+                        color.copy(alpha = 0.72f),
+                        Color.White.copy(alpha = 0.45f),
+                        color
+                    ),
+                    start = Offset(sheenX, 0f),
+                    end = Offset(sheenX + 260f, 40f)
+                )
+            } else {
+                Brush.horizontalGradient(listOf(color, color))
             }
-            drawPath(
-                path = path,
-                color = color,
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animatedProgress)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(fillBrush)
+            )
+        } else if (animate) {
+            // Indeterminate smooth sweeping capsule while connecting
+            val indBrush = Brush.linearGradient(
+                colors = listOf(trackColor, color, trackColor),
+                start = Offset(sheenX, 0f),
+                end = Offset(sheenX + 260f, 40f)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(indBrush)
             )
         }
     }
 }
 
+/**
+ * Cool diagonal metallic shimmer block for lazy skeleton loading across all screens.
+ */
 @Composable
 fun ShimmerBox(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 18.dp
 ) {
-    val transition = rememberInfiniteTransition(label = "shimmer")
+    val transition = rememberInfiniteTransition(label = "lazyShimmer")
     val shift by transition.animateFloat(
-        initialValue = -300f,
-        targetValue = 900f,
+        initialValue = -400f,
+        targetValue = 1100f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "shimmerShift"
+        label = "shimmerSweep"
     )
     val base = MaterialTheme.colorScheme.surfaceVariant
+    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
     val brush = Brush.linearGradient(
-        colors = listOf(base.copy(alpha = 0.5f), base.copy(alpha = 0.95f), base.copy(alpha = 0.5f)),
+        colors = listOf(
+            base.copy(alpha = 0.45f),
+            base.copy(alpha = 0.85f),
+            highlight,
+            base.copy(alpha = 0.85f),
+            base.copy(alpha = 0.45f)
+        ),
         start = Offset(shift, 0f),
-        end = Offset(shift + 300f, 200f)
+        end = Offset(shift + 360f, 220f)
     )
     Box(
         modifier = modifier
@@ -186,8 +216,38 @@ fun ShimmerBox(
 }
 
 /**
- * Extracts dominant vibrant color from an app icon URL using AndroidX Palette.
+ * Realistic Play Store-style Lazy Row Skeleton Card (Icon + 2 Text Lines + Install Pill).
  */
+@Composable
+fun ShimmerAppRowSkeleton() {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ShimmerBox(modifier = Modifier.size(54.dp), cornerRadius = 16.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.55f).height(15.dp), cornerRadius = 8.dp)
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.82f).height(11.dp), cornerRadius = 6.dp)
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.38f).height(10.dp), cornerRadius = 6.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            ShimmerBox(modifier = Modifier.width(74.dp).height(34.dp), cornerRadius = 50.dp)
+        }
+    }
+}
+
 @Composable
 fun rememberIconAccentColor(
     iconUrl: String,

@@ -35,7 +35,7 @@ import com.fetchstore.shahid.app.domain.DownloadTask
 import com.fetchstore.shahid.app.domain.UserSettings
 import com.fetchstore.shahid.app.ui.MainUiState
 import com.fetchstore.shahid.app.ui.components.PlayStoreAppRow
-import com.fetchstore.shahid.app.ui.components.ShimmerBox
+import com.fetchstore.shahid.app.ui.components.ShimmerAppRowSkeleton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,7 +84,7 @@ fun UpdatesScreen(
 
             if (uiState.isCheckingUpdates && uiState.installedCatalogApps.isEmpty()) {
                 items(4, key = { "upd_shimmer_$it" }) {
-                    ShimmerBox(modifier = Modifier.fillMaxWidth().height(76.dp), cornerRadius = 20.dp)
+                    ShimmerAppRowSkeleton()
                 }
             } else {
                 if (updatable.isNotEmpty()) {

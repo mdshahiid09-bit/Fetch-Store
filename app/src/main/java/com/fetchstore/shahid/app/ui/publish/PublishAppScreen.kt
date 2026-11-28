@@ -48,10 +48,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.fetchstore.shahid.app.domain.AppSubmissionRequest
+import com.fetchstore.shahid.app.domain.UserSubmissionRecord
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PublishAppScreen(
+    mySubmissions: List<UserSubmissionRecord>,
     isVerifyingRepo: Boolean,
     repoVerifyMessage: String?,
     isSubmitting: Boolean,
@@ -318,6 +320,61 @@ fun PublishAppScreen(
                     Icon(Icons.Rounded.CloudUpload, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Submit for Review", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+
+
+            if (mySubmissions.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text("My Submissions (Live Status)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                mySubmissions.forEach { sub ->
+                    val statusColor = when (sub.status.lowercase()) {
+                        "approved" -> MaterialTheme.colorScheme.primary
+                        "rejected" -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.tertiary
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(sub.appName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = statusColor.copy(alpha = 0.16f)
+                                ) {
+                                    Text(
+                                        text = sub.status.uppercase(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = statusColor,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${sub.githubRepo} • ${sub.category}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (sub.adminReason.isNotBlank()) {
+                                Text(
+                                    text = "Admin note: ${sub.adminReason}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = statusColor
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

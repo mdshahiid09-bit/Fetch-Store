@@ -21,6 +21,7 @@ import com.fetchstore.shahid.app.domain.StoreRemoteConfig
 import com.fetchstore.shahid.app.domain.StoreUpdateInfo
 import com.fetchstore.shahid.app.domain.ThemeMode
 import com.fetchstore.shahid.app.domain.UserSettings
+import com.fetchstore.shahid.app.domain.UserSubmissionRecord
 import com.fetchstore.shahid.app.domain.VersionComparator
 import com.fetchstore.shahid.app.installer.ApkDownloadManager
 import com.fetchstore.shahid.app.installer.InstallResultReceiver
@@ -131,6 +132,12 @@ class MainViewModel @Inject constructor(
     )
 
     val downloads: StateFlow<Map<String, DownloadTask>> = downloadManager.downloads
+
+    val mySubmissions: StateFlow<List<UserSubmissionRecord>> = repository.observeMySubmissions().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList()
+    )
 
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()

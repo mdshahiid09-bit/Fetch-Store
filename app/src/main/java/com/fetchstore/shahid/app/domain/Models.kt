@@ -70,6 +70,17 @@ data class AppSubmissionRequest(
     val contactEmail: String = ""
 )
 
+data class UserSubmissionRecord(
+    val id: String,
+    val appName: String,
+    val packageName: String,
+    val githubRepo: String,
+    val category: String,
+    val status: String = "pending",
+    val adminReason: String = "",
+    val submittedAt: Long = 0L
+)
+
 data class AppCatalogItem(
     val id: String,
     val name: String,

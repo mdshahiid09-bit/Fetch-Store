@@ -91,6 +91,7 @@ fun FetchStoreRoot(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val mySubmissions by viewModel.mySubmissions.collectAsStateWithLifecycle()
 
     var showSplash by remember { mutableStateOf(true) }
     var showPublishScreen by remember { mutableStateOf(false) }
@@ -222,6 +223,7 @@ fun FetchStoreRoot(
     // 5. User Publish App Screen (Submits directly to Firebase RTDB /submissions)
     if (showPublishScreen) {
         PublishAppScreen(
+            mySubmissions = mySubmissions,
             isVerifyingRepo = uiState.isVerifyingRepo,
             repoVerifyMessage = uiState.repoVerifyMessage,
             isSubmitting = uiState.isSubmittingApp,

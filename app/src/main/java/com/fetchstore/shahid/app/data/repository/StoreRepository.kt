@@ -22,7 +22,10 @@ import com.fetchstore.shahid.app.domain.InstalledAppInfo
 import com.fetchstore.shahid.app.domain.ReleaseAssetOption
 import com.fetchstore.shahid.app.domain.StoreRemoteConfig
 import com.fetchstore.shahid.app.domain.StoreUpdateInfo
+import com.fetchstore.shahid.app.domain.UserSubmissionRecord
 import com.fetchstore.shahid.app.domain.VersionComparator
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -49,6 +52,7 @@ class StoreRepository @Inject constructor(
     fun observeAdminRepositories(): Flow<List<String>> = firebaseService.observeAdminRepositories()
 
     suspend fun upsertFirebaseApps(items: List<RemoteAppItem>) = withContext(Dispatchers.IO) {
+        dao.deleteAppsBySource("firebase_rtdb")
         if (items.isEmpty()) return@withContext
         val now = System.currentTimeMillis()
         val entities = items.map { item ->
@@ -193,9 +197,18 @@ class StoreRepository @Inject constructor(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeMySubmissions(): Flow<List<UserSubmissionRecord>> {
+        return preferences.mySubmissionIdsFlow.flatMapLatest { ids ->
+            firebaseService.observeUserSubmissions(ids)
+        }
+    }
+
     suspend fun submitUserAppToFirebase(request: AppSubmissionRequest): Result<String> = withContext(Dispatchers.IO) {
         val cleanSlug = runCatching { normalizeRepoSlug(request.githubRepo) }.getOrElse { request.githubRepo.trim() }
-        firebaseService.submitUserApp(request.copy(githubRepo = cleanSlug))
+        firebaseService.submitUserApp(request.copy(githubRepo = cleanSlug)).onSuccess { pushId ->
+            preferences.addMySubmissionId(pushId)
+        }
     }
 
     private fun normalizeRepoSlug(rawInput: String): String {

@@ -35,6 +35,7 @@ class UserPreferences @Inject constructor(
         val GITHUB_PAT = stringPreferencesKey("github_pat")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val LAST_SEEN_VERSION = intPreferencesKey("last_seen_version")
+        val MY_SUBMISSION_IDS = stringSetPreferencesKey("my_submission_ids")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -122,5 +123,17 @@ class UserPreferences @Inject constructor(
 
     suspend fun setLastSeenVersionCode(versionCode: Int) {
         context.dataStore.edit { it[Keys.LAST_SEEN_VERSION] = versionCode }
+    }
+
+    val mySubmissionIdsFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        prefs[Keys.MY_SUBMISSION_IDS]?.toList().orEmpty()
+    }
+
+    suspend fun addMySubmissionId(id: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.MY_SUBMISSION_IDS]?.toMutableSet() ?: mutableSetOf()
+            current.add(id)
+            prefs[Keys.MY_SUBMISSION_IDS] = current
+        }
     }
 }

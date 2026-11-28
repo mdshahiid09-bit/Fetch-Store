@@ -77,6 +77,7 @@ import com.fetchstore.shahid.app.ui.components.AppSwimlaneTile
 import com.fetchstore.shahid.app.ui.components.CategoryBentoTile
 import com.fetchstore.shahid.app.ui.components.FeaturedHeroCard
 import com.fetchstore.shahid.app.ui.components.PlayStoreAppRow
+import com.fetchstore.shahid.app.ui.components.ShimmerAppRowSkeleton
 import com.fetchstore.shahid.app.ui.components.ShimmerBox
 import com.fetchstore.shahid.app.ui.components.TopChartRow
 import kotlinx.coroutines.delay
@@ -705,7 +706,7 @@ private fun HomeShimmerSkeleton() {
         }
         ShimmerBox(modifier = Modifier.width(170.dp).height(18.dp), cornerRadius = 8.dp)
         repeat(4) {
-            ShimmerBox(modifier = Modifier.fillMaxWidth().height(74.dp), cornerRadius = 20.dp)
+            ShimmerAppRowSkeleton()
         }
     }
 }

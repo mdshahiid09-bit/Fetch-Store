@@ -71,7 +71,9 @@
       "screenshots": [],
       "apkAssetMatch": ".apk",
       "contactEmail": "...",
-      "status": "pending",
+      "status": "pending", // "pending" | "approved" | "rejected"
+      "adminReason": "",   // Optional approval note or rejection reason from Admin Panel
+      "reviewedAt": 0,
       "submittedAt": 1732800000000
     }
   }

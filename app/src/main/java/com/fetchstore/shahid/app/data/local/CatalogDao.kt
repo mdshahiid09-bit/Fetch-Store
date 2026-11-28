@@ -21,6 +21,9 @@ interface CatalogDao {
     @Query("DELETE FROM cached_apps")
     suspend fun clearApps()
 
+    @Query("DELETE FROM cached_apps WHERE sourceCatalogUrl = :source")
+    suspend fun deleteAppsBySource(source: String)
+
     @Query("SELECT * FROM cached_releases")
     fun observeReleases(): Flow<List<CachedReleaseEntity>>
 

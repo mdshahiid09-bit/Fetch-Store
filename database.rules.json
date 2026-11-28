@@ -15,6 +15,7 @@
     "submissions": {
       ".read": "auth != null && auth.uid === 'MBsD5y10VAaJBINX4DPrMqmhJwy2'",
       "$submissionId": {
+        ".read": true,
         ".write": "(auth != null && auth.uid === 'MBsD5y10VAaJBINX4DPrMqmhJwy2') || (!data.exists() && newData.hasChildren(['appName', 'packageName', 'githubRepo', 'developer']))"
       }
     }

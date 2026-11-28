@@ -6,6 +6,7 @@ import com.fetchstore.shahid.app.domain.AppSubmissionRequest
 import com.fetchstore.shahid.app.domain.MaintenanceConfig
 import com.fetchstore.shahid.app.domain.RemoteForceUpdateConfig
 import com.fetchstore.shahid.app.domain.StoreRemoteConfig
+import com.fetchstore.shahid.app.domain.UserSubmissionRecord
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
@@ -172,9 +173,55 @@ class FirebaseStoreService @Inject constructor() {
             "apkAssetMatch" to request.apkAssetMatch.trim().ifBlank { ".apk" },
             "contactEmail" to request.contactEmail.trim(),
             "status" to "pending",
+            "adminReason" to "",
+            "reviewedAt" to 0L,
             "submittedAt" to ServerValue.TIMESTAMP
         )
         ref.setValue(payload).await()
         key
+    }
+
+    /**
+     * Real-time listener for user's own submitted apps (shows pending / approved / rejected + optional adminReason).
+     */
+    fun observeUserSubmissions(submissionIds: List<String>): Flow<List<UserSubmissionRecord>> = callbackFlow {
+        if (submissionIds.isEmpty()) {
+            trySend(emptyList())
+            awaitClose { }
+            return@callbackFlow
+        }
+        val records = LinkedHashMap<String, UserSubmissionRecord>()
+        val listeners = mutableListOf<Pair<com.google.firebase.database.DatabaseReference, ValueEventListener>>()
+
+        submissionIds.forEach { subId ->
+            val ref = database.getReference("submissions").child(subId)
+            val listener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    if (!snapshot.exists()) {
+                        records.remove(subId)
+                    } else {
+                        records[subId] = UserSubmissionRecord(
+                            id = subId,
+                            appName = snapshot.child("appName").getValue(String::class.java).orEmpty(),
+                            packageName = snapshot.child("packageName").getValue(String::class.java).orEmpty(),
+                            githubRepo = snapshot.child("githubRepo").getValue(String::class.java).orEmpty(),
+                            category = snapshot.child("category").getValue(String::class.java).orEmpty(),
+                            status = snapshot.child("status").getValue(String::class.java).orEmpty().ifBlank { "pending" },
+                            adminReason = snapshot.child("adminReason").getValue(String::class.java).orEmpty(),
+                            submittedAt = snapshot.child("submittedAt").getValue(Long::class.java) ?: 0L
+                        )
+                    }
+                    trySend(records.values.sortedByDescending { it.submittedAt })
+                }
+
+                override fun onCancelled(error: DatabaseError) {}
+            }
+            ref.addValueEventListener(listener)
+            listeners += ref to listener
+        }
+
+        awaitClose {
+            listeners.forEach { (ref, listener) -> ref.removeEventListener(listener) }
+        }
     }
 }

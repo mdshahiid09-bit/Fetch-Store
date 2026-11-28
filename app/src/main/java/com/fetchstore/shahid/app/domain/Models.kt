@@ -16,8 +16,8 @@ enum class SortMode(val label: String) {
 }
 
 enum class InstallerMode(val label: String, val subtitle: String) {
-    PACKAGE_INSTALLER("Android Installer", "Standard PackageInstaller session API"),
-    FILE_PROVIDER("System Intent", "Open APK via FileProvider prompt"),
+    FILE_PROVIDER("System Installer", "Recommended • Works on all Android devices"),
+    PACKAGE_INSTALLER("Session API", "Android PackageInstaller session API"),
     SHIZUKU("Shizuku (Ready)", "Silent installs when Shizuku is granted")
 }
 
@@ -26,6 +26,48 @@ data class ReleaseAssetOption(
     val sizeBytes: Long,
     val downloadUrl: String,
     val isRecommended: Boolean = false
+)
+
+data class MaintenanceConfig(
+    val enabled: Boolean = false,
+    val title: String = "Under Maintenance",
+    val message: String = "Fetch Store is currently undergoing scheduled maintenance. Please check back soon.",
+    val eta: String = ""
+)
+
+data class AnnouncementConfig(
+    val enabled: Boolean = false,
+    val title: String = "",
+    val message: String = "",
+    val actionUrl: String = ""
+)
+
+data class RemoteForceUpdateConfig(
+    val enabled: Boolean = false,
+    val minVersion: String = "",
+    val apkUrl: String = "",
+    val changelog: String = ""
+)
+
+data class StoreRemoteConfig(
+    val maintenance: MaintenanceConfig = MaintenanceConfig(),
+    val announcement: AnnouncementConfig = AnnouncementConfig(),
+    val forceUpdate: RemoteForceUpdateConfig = RemoteForceUpdateConfig(),
+    val allowSubmissions: Boolean = true
+)
+
+data class AppSubmissionRequest(
+    val appName: String,
+    val packageName: String,
+    val developer: String,
+    val githubRepo: String,
+    val category: String,
+    val tagline: String,
+    val description: String,
+    val iconUrl: String,
+    val screenshots: List<String>,
+    val apkAssetMatch: String = ".apk",
+    val contactEmail: String = ""
 )
 
 data class AppCatalogItem(
@@ -119,7 +161,9 @@ data class UserSettings(
     val hapticFeedback: Boolean = true,
     val smoothAnimations: Boolean = true,
     val autoCheckUpdates: Boolean = true,
-    val installerMode: InstallerMode = InstallerMode.PACKAGE_INSTALLER,
+    val installerMode: InstallerMode = InstallerMode.FILE_PROVIDER,
     val catalogUrls: List<String> = emptyList(),
-    val githubPat: String = ""
+    val githubPat: String = "",
+    val onboardingCompleted: Boolean = false,
+    val lastSeenVersionCode: Int = 0
 )

@@ -3,6 +3,7 @@ package com.fetchstore.shahid.app.data.local
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -32,6 +33,8 @@ class UserPreferences @Inject constructor(
         val INSTALLER_MODE = stringPreferencesKey("installer_mode")
         val CATALOG_URLS = stringSetPreferencesKey("catalog_urls")
         val GITHUB_PAT = stringPreferencesKey("github_pat")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val LAST_SEEN_VERSION = intPreferencesKey("last_seen_version")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -54,7 +57,9 @@ class UserPreferences @Inject constructor(
                 InstallerMode.valueOf(prefs[Keys.INSTALLER_MODE] ?: InstallerMode.FILE_PROVIDER.name)
             }.getOrDefault(InstallerMode.FILE_PROVIDER),
             catalogUrls = urls,
-            githubPat = prefs[Keys.GITHUB_PAT].orEmpty()
+            githubPat = prefs[Keys.GITHUB_PAT].orEmpty(),
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            lastSeenVersionCode = prefs[Keys.LAST_SEEN_VERSION] ?: 0
         )
     }
 
@@ -109,5 +114,13 @@ class UserPreferences @Inject constructor(
 
     suspend fun setGithubPat(token: String) {
         context.dataStore.edit { it[Keys.GITHUB_PAT] = token.trim() }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
+    suspend fun setLastSeenVersionCode(versionCode: Int) {
+        context.dataStore.edit { it[Keys.LAST_SEEN_VERSION] = versionCode }
     }
 }

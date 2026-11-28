@@ -11,11 +11,13 @@ import com.fetchstore.shahid.app.data.repository.StoreRepository
 import com.fetchstore.shahid.app.domain.ApkInspectionReport
 import com.fetchstore.shahid.app.domain.ApkInspector
 import com.fetchstore.shahid.app.domain.AppCatalogItem
+import com.fetchstore.shahid.app.domain.AppSubmissionRequest
 import com.fetchstore.shahid.app.domain.DownloadTask
 import com.fetchstore.shahid.app.domain.InstalledAppInfo
 import com.fetchstore.shahid.app.domain.InstallerMode
 import com.fetchstore.shahid.app.domain.ReleaseAssetOption
 import com.fetchstore.shahid.app.domain.SortMode
+import com.fetchstore.shahid.app.domain.StoreRemoteConfig
 import com.fetchstore.shahid.app.domain.StoreUpdateInfo
 import com.fetchstore.shahid.app.domain.ThemeMode
 import com.fetchstore.shahid.app.domain.UserSettings
@@ -44,11 +46,13 @@ import javax.inject.Inject
 sealed interface UiEvent {
     data class ShowMessage(val message: String) : UiEvent
     data object RequestInstallPermission : UiEvent
+    data class SubmissionSuccess(val appName: String) : UiEvent
 }
 
 data class MainUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isCheckingUpdates: Boolean = false,
     val errorMessage: String? = null,
     val apps: List<AppCatalogItem> = emptyList(),
     val installedApps: Map<String, InstalledAppInfo> = emptyMap(),
@@ -56,10 +60,15 @@ data class MainUiState(
     val searchQuery: String = "",
     val selectedCategory: String = "All",
     val sortMode: SortMode = SortMode.FEATURED,
+    val remoteConfig: StoreRemoteConfig = StoreRemoteConfig(),
+    val announcementDismissed: Boolean = false,
     val forcedStoreUpdate: StoreUpdateInfo? = null,
     val inspectionReport: ApkInspectionReport? = null,
     val variantOptions: List<ReleaseAssetOption> = emptyList(),
     val isLoadingVariants: Boolean = false,
+    val isVerifyingRepo: Boolean = false,
+    val repoVerifyMessage: String? = null,
+    val isSubmittingApp: Boolean = false,
     val pendingInstallApkPath: String? = null
 ) {
     val categories: List<String>
@@ -126,8 +135,11 @@ class MainViewModel @Inject constructor(
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
+    private var adminRepoUrls: List<String> = emptyList()
+
     init {
         observeLocalData()
+        observeFirebaseRealtime()
         observeInstallCallbacks()
         initialSync()
     }
@@ -147,6 +159,53 @@ class MainViewModel @Inject constructor(
                         )
                     }
                 }
+        }
+    }
+
+    private fun observeFirebaseRealtime() {
+        // Real-time /config listener (Maintenance, Forced Update, Announcements, Submissions toggle)
+        viewModelScope.launch {
+            repository.observeRemoteConfig().collect { config ->
+                _uiState.update { it.copy(remoteConfig = config) }
+                val remoteForce = config.forceUpdate
+                if (remoteForce.enabled && remoteForce.minVersion.isNotBlank()) {
+                    val currentClean = VersionComparator.normalize(BuildConfig.VERSION_NAME.substringBefore("-"))
+                    if (VersionComparator.isNewer(remoteForce.minVersion, currentClean) && remoteForce.apkUrl.isNotBlank()) {
+                        _uiState.update {
+                            it.copy(
+                                forcedStoreUpdate = StoreUpdateInfo(
+                                    currentVersion = currentClean,
+                                    latestVersion = VersionComparator.normalize(remoteForce.minVersion),
+                                    releaseNotes = remoteForce.changelog.ifBlank { "Mandatory store update required by Fetch Store Admin." },
+                                    apkDownloadUrl = remoteForce.apkUrl,
+                                    apkSizeBytes = 0L,
+                                    releasePageUrl = "https://github.com/${BuildConfig.SELF_GITHUB_REPO}/releases",
+                                    isForced = true
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Real-time /apps listener (Admin-added developer apps sync instantaneously!)
+        viewModelScope.launch {
+            repository.observeFirebaseApps().collect { firebaseApps ->
+                if (firebaseApps.isNotEmpty()) {
+                    repository.upsertFirebaseApps(firebaseApps)
+                }
+            }
+        }
+
+        // Real-time /repositories listener (Admin-added catalog JSON repositories)
+        viewModelScope.launch {
+            repository.observeAdminRepositories().collect { repos ->
+                adminRepoUrls = repos
+                if (repos.isNotEmpty()) {
+                    syncCatalog(isPullRefresh = false)
+                }
+            }
         }
     }
 
@@ -181,7 +240,7 @@ class MainViewModel @Inject constructor(
                     errorMessage = null
                 )
             }
-            repository.syncAllCatalogs()
+            repository.syncAllCatalogs(adminRepoUrls)
                 .onSuccess {
                     _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
                 }
@@ -190,10 +249,53 @@ class MainViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             isRefreshing = false,
-                            errorMessage = err.message ?: "Unable to fetch catalog from GitHub"
+                            errorMessage = if (it.apps.isEmpty()) err.message ?: "Unable to sync catalog" else null
                         )
                     }
-                    _events.send(UiEvent.ShowMessage("Catalog sync failed: ${err.message ?: "Offline"}"))
+                    if (_uiState.value.apps.isEmpty()) {
+                        _events.send(UiEvent.ShowMessage("Catalog sync failed: ${err.message ?: "Offline"}"))
+                    }
+                }
+        }
+    }
+
+    fun dismissAnnouncement() {
+        _uiState.update { it.copy(announcementDismissed = true) }
+    }
+
+    fun verifyRepoForSubmission(rawRepo: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isVerifyingRepo = true, repoVerifyMessage = null) }
+            repository.verifyGithubRepoForSubmission(rawRepo)
+                .onSuccess { (_, summary) ->
+                    _uiState.update { it.copy(isVerifyingRepo = false, repoVerifyMessage = summary) }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isVerifyingRepo = false,
+                            repoVerifyMessage = "Error: ${err.message ?: "Could not verify repo"}"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun clearSubmissionVerifyState() {
+        _uiState.update { it.copy(repoVerifyMessage = null, isVerifyingRepo = false) }
+    }
+
+    fun submitUserApp(request: AppSubmissionRequest) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingApp = true) }
+            repository.submitUserAppToFirebase(request)
+                .onSuccess {
+                    _uiState.update { it.copy(isSubmittingApp = false, repoVerifyMessage = null) }
+                    _events.send(UiEvent.SubmissionSuccess(request.appName))
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isSubmittingApp = false) }
+                    _events.send(UiEvent.ShowMessage("Submission failed: ${err.message ?: "Check internet"}"))
                 }
         }
     }
@@ -257,8 +359,8 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             repository.checkForForcedStoreUpdate()
                 .onSuccess { updateInfo ->
-                    _uiState.update { it.copy(forcedStoreUpdate = updateInfo) }
                     if (updateInfo != null) {
+                        _uiState.update { it.copy(forcedStoreUpdate = updateInfo) }
                         NotificationHelper.showStoreUpdateNotification(context, updateInfo.latestVersion)
                     } else if (!silent) {
                         _events.send(UiEvent.ShowMessage("Fetch Store v${BuildConfig.VERSION_NAME} is up to date"))
@@ -306,12 +408,14 @@ class MainViewModel @Inject constructor(
 
     fun checkInstalledAppUpdates(notifyUser: Boolean = false) {
         viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingUpdates = true) }
             val installed = repository.scanInstalledPackages()
             _uiState.update { it.copy(installedApps = installed) }
             val tracked = _uiState.value.apps.filter { it.packageName in installed }
             tracked.forEach { app ->
-                repository.resolveLiveRelease(app, forceRefresh = false)
+                repository.resolveLiveRelease(app, forceRefresh = !notifyUser)
             }
+            _uiState.update { it.copy(isCheckingUpdates = false) }
             val updatesCount = _uiState.value.updatableApps.size
             if (notifyUser && updatesCount > 0) {
                 NotificationHelper.showAppUpdatesNotification(context, updatesCount)
@@ -467,6 +571,9 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { preferences.setThemeMode(mode) }
+    fun setOnboardingCompleted(completed: Boolean) = viewModelScope.launch { preferences.setOnboardingCompleted(completed) }
+    fun markWhatsNewSeen() = viewModelScope.launch { preferences.setLastSeenVersionCode(BuildConfig.VERSION_CODE) }
     fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { preferences.setDynamicColor(enabled) }
     fun setCompactMode(enabled: Boolean) = viewModelScope.launch { preferences.setCompactMode(enabled) }
     fun setHapticFeedback(enabled: Boolean) = viewModelScope.launch { preferences.setHapticFeedback(enabled) }

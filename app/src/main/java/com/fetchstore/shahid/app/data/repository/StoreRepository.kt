@@ -12,11 +12,15 @@ import com.fetchstore.shahid.app.data.local.CatalogDao
 import com.fetchstore.shahid.app.data.local.DownloadHistoryEntity
 import com.fetchstore.shahid.app.data.local.UserPreferences
 import com.fetchstore.shahid.app.data.remote.CatalogApi
+import com.fetchstore.shahid.app.data.remote.FirebaseStoreService
 import com.fetchstore.shahid.app.data.remote.GitHubApi
+import com.fetchstore.shahid.app.data.remote.RemoteAppItem
 import com.fetchstore.shahid.app.domain.AbiMatcher
 import com.fetchstore.shahid.app.domain.AppCatalogItem
+import com.fetchstore.shahid.app.domain.AppSubmissionRequest
 import com.fetchstore.shahid.app.domain.InstalledAppInfo
 import com.fetchstore.shahid.app.domain.ReleaseAssetOption
+import com.fetchstore.shahid.app.domain.StoreRemoteConfig
 import com.fetchstore.shahid.app.domain.StoreUpdateInfo
 import com.fetchstore.shahid.app.domain.VersionComparator
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -33,9 +37,45 @@ class StoreRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val catalogApi: CatalogApi,
     private val gitHubApi: GitHubApi,
+    private val firebaseService: FirebaseStoreService,
     private val dao: CatalogDao,
     private val preferences: UserPreferences
 ) {
+
+    fun observeRemoteConfig(): Flow<StoreRemoteConfig> = firebaseService.observeRemoteConfig()
+
+    fun observeFirebaseApps(): Flow<List<RemoteAppItem>> = firebaseService.observeFirebaseApps()
+
+    fun observeAdminRepositories(): Flow<List<String>> = firebaseService.observeAdminRepositories()
+
+    suspend fun upsertFirebaseApps(items: List<RemoteAppItem>) = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext
+        val now = System.currentTimeMillis()
+        val entities = items.map { item ->
+            CachedAppEntity(
+                id = item.id,
+                name = item.name,
+                packageName = item.packageName,
+                developer = item.developer,
+                category = item.category,
+                tagline = item.tagline,
+                description = item.description,
+                iconUrl = item.iconUrl,
+                screenshotsJoined = item.screenshots.joinToString("|"),
+                githubRepo = item.githubRepo,
+                apkAssetMatch = item.apkAssetMatch,
+                directApkUrl = item.directApkUrl,
+                versionName = item.versionName,
+                versionCode = item.versionCode,
+                changelog = item.changelog,
+                tagsJoined = item.tags.joinToString(","),
+                featured = item.featured,
+                sourceCatalogUrl = "firebase_rtdb",
+                syncedAt = now
+            )
+        }
+        dao.upsertApps(entities)
+    }
 
     fun observeCatalog(): Flow<List<AppCatalogItem>> {
         return combine(
@@ -84,17 +124,18 @@ class StoreRepository @Inject constructor(
 
     fun observeDownloadHistory(): Flow<List<DownloadHistoryEntity>> = dao.observeDownloadHistory()
 
-    suspend fun syncAllCatalogs(): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun syncAllCatalogs(extraAdminRepos: List<String> = emptyList()): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val urls = preferences.settingsFlow.first().catalogUrls.ifEmpty {
+            val localUrls = preferences.settingsFlow.first().catalogUrls.ifEmpty {
                 listOf(Constants.DEFAULT_CATALOG_URL)
             }
+            val allUrls = (localUrls + extraAdminRepos).distinct()
             val now = System.currentTimeMillis()
             val merged = LinkedHashMap<String, CachedAppEntity>()
             var anySuccess = false
             var lastError: Throwable? = null
 
-            for (url in urls) {
+            for (url in allUrls) {
                 runCatching {
                     val payload = catalogApi.fetchCatalog(url)
                     anySuccess = true
@@ -135,6 +176,39 @@ class StoreRepository @Inject constructor(
         }
     }
 
+    /**
+     * Verifies a GitHub repo exists and has a downloadable .apk release before user submits it.
+     */
+    suspend fun verifyGithubRepoForSubmission(rawInput: String): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val slug = normalizeRepoSlug(rawInput)
+            val parts = slug.split("/")
+            val pat = preferences.settingsFlow.first().githubPat
+            val auth = pat.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
+            val release = gitHubApi.getLatestRelease(parts[0], parts[1], auth)
+            val bestApk = AbiMatcher.pickBestApkAsset(release.assets, ".apk")
+                ?: throw IllegalStateException("No .apk asset found in latest release of $slug")
+            val version = VersionComparator.normalize(release.tagName.ifBlank { release.name ?: "1.0.0" })
+            slug to "Verified v$version (${bestApk.name})"
+        }
+    }
+
+    suspend fun submitUserAppToFirebase(request: AppSubmissionRequest): Result<String> = withContext(Dispatchers.IO) {
+        val cleanSlug = runCatching { normalizeRepoSlug(request.githubRepo) }.getOrElse { request.githubRepo.trim() }
+        firebaseService.submitUserApp(request.copy(githubRepo = cleanSlug))
+    }
+
+    private fun normalizeRepoSlug(rawInput: String): String {
+        val cleaned = rawInput.trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .removePrefix("github.com/")
+            .trim('/')
+            .split("/")
+        require(cleaned.size >= 2) { "Use format owner/repo (e.g. localsend/localsend)" }
+        return "${cleaned[0]}/${cleaned[1]}"
+    }
+
     private suspend fun discoverGithubScreenshots(
         owner: String,
         repo: String,
@@ -166,17 +240,10 @@ class StoreRepository @Inject constructor(
 
     suspend fun trackCustomGithubRepo(rawInput: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleaned = rawInput.trim()
-                .removePrefix("https://github.com/")
-                .removePrefix("http://github.com/")
-                .removePrefix("github.com/")
-                .trim('/')
-                .split("/")
-            require(cleaned.size >= 2) { "Use format owner/repo (e.g. localsend/localsend)" }
-
-            val owner = cleaned[0]
-            val repoName = cleaned[1]
-            val slug = "$owner/$repoName"
+            val slug = normalizeRepoSlug(rawInput)
+            val parts = slug.split("/")
+            val owner = parts[0]
+            val repoName = parts[1]
 
             val pat = preferences.settingsFlow.first().githubPat
             val auth = pat.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
@@ -316,7 +383,7 @@ class StoreRepository @Inject constructor(
                 currentVersion = currentClean,
                 latestVersion = latestClean,
                 releaseNotes = release.body?.takeIf { it.isNotBlank() }
-                    ?: "New Fetch Store update v$latestClean is ready with Play Store UI polish and fixes.",
+                    ?: "New Fetch Store update v$latestClean is ready with improvements and fixes.",
                 apkDownloadUrl = bestApk.browserDownloadUrl,
                 apkSizeBytes = bestApk.size,
                 releasePageUrl = release.htmlUrl,

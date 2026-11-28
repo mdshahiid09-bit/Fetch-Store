@@ -79,7 +79,8 @@ fun SettingsScreen(
     onClearCache: () -> Unit,
     onCheckStoreUpdate: () -> Unit,
     onRequestNotificationPerm: () -> Unit,
-    onOpenUnknownSources: () -> Unit
+    onOpenUnknownSources: () -> Unit,
+    onReplayOnboarding: () -> Unit
 ) {
     val context = LocalContext.current
     val hasNotifPerm = NotificationHelper.hasNotificationPermission(context)
@@ -326,7 +327,7 @@ fun SettingsScreen(
                 )
                 SegmentedActionRow(
                     index = 0,
-                    total = 2,
+                    total = 3,
                     icon = Icons.Rounded.SystemUpdate,
                     title = "Check for Store Update",
                     subtitle = "Installed v${BuildConfig.VERSION_NAME} • Forced in-app updates enabled",
@@ -334,7 +335,15 @@ fun SettingsScreen(
                 )
                 SegmentedActionRow(
                     index = 1,
-                    total = 2,
+                    total = 3,
+                    icon = Icons.Rounded.Palette,
+                    title = "Replay Onboarding Tour",
+                    subtitle = "Re-open the 5-step welcome & setup walkthrough",
+                    onClick = onReplayOnboarding
+                )
+                SegmentedActionRow(
+                    index = 2,
+                    total = 3,
                     icon = Icons.Rounded.Code,
                     title = "Open Source • Zero Tracking",
                     subtitle = "github.com/${Constants.SELF_GITHUB_REPO} • ${Constants.DEVELOPER_EMAIL}",

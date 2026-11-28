@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "1060003324437",
+    "firebase_url": "https://fetch-store-pro-default-rtdb.firebaseio.com",
+    "project_id": "fetch-store-pro",
+    "storage_bucket": "fetch-store-pro.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1060003324437:android:66640300950ac9e6b3a41c",
+        "android_client_info": {
+          "package_name": "com.fetchstore.shahid.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBDp2H2fms58YaowxYTcYr8PVkqUwQCXhQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.google.services)
     id("com.google.dagger.hilt.android")
 }
 
@@ -15,8 +16,8 @@ android {
         applicationId = "com.fetchstore.shahid.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.2.0"
+        versionCode = 6
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -33,7 +34,12 @@ android {
         buildConfigField(
             "String",
             "DEVELOPER_EMAIL",
-            "\"mdshahiid09@gmail.com\""
+            "\"officialshahid156@gmail.com\""
+        )
+        buildConfigField(
+            "String",
+            "FIREBASE_RTDB_URL",
+            "\"https://fetch-store-pro-default-rtdb.firebaseio.com\""
         )
     }
 
@@ -60,7 +66,6 @@ android {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         debug {
-            applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
     }
@@ -104,6 +109,9 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     debugImplementation(libs.androidx.ui.tooling)
 
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.database.ktx)
+
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.hilt.navigation.compose)
@@ -124,6 +132,7 @@ dependencies {
     implementation(libs.coil.svg)
     implementation(libs.coil.gif)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.play.services)
 
     testImplementation(libs.junit)
 }

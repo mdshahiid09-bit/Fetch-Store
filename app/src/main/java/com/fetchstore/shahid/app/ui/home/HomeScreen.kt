@@ -1,8 +1,11 @@
 package com.fetchstore.shahid.app.ui.home
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +25,13 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -34,7 +40,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,8 +51,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,7 +63,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fetchstore.shahid.app.domain.AppCatalogItem
 import com.fetchstore.shahid.app.domain.DownloadTask
@@ -85,83 +91,160 @@ fun HomeScreen(
     onCategorySelect: (String) -> Unit,
     onSortSelect: (SortMode) -> Unit,
     onTrackGithubRepo: (String) -> Unit,
+    onOpenPublishApp: () -> Unit,
+    onDismissAnnouncement: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDetail: (AppCatalogItem) -> Unit,
     onPrimaryAction: (AppCatalogItem) -> Unit,
     onCancelDownload: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var selectedPlayTab by remember { mutableIntStateOf(0) }
     val playTabs = listOf("For you", "Top charts", "Categories", "Saved")
+
     BackHandler(enabled = selectedPlayTab != 0) {
         selectedPlayTab = 0
         onCategorySelect("All")
     }
+
     var showSortMenu by remember { mutableStateOf(false) }
+    var showAddMenu by remember { mutableStateOf(false) }
     var showTrackDialog by remember { mutableStateOf(false) }
     var repoInput by remember { mutableStateOf("") }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Exact Google Play Store Search Bar Header
+        // Sleek Single-Line Google Play Store Search Header (Never wraps onto 2 lines!)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Surface(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 tonalElevation = 1.dp
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp),
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 10.dp)
+                        modifier = Modifier.size(20.dp)
                     )
-                    TextField(
-                        value = uiState.searchQuery,
-                        onValueChange = onSearchChange,
-                        placeholder = { Text("Search apps & repos") },
-                        singleLine = true,
+                    Spacer(Modifier.width(10.dp))
+                    Box(
                         modifier = Modifier.weight(1f),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent
-                        )
-                    )
-                    if (uiState.searchQuery.isNotBlank()) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (uiState.searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search Fetch Store",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                    } else {
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                        BasicTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = onSearchChange,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (uiState.searchQuery.isNotBlank()) {
+                        IconButton(
+                            onClick = { onSearchChange("") },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
             }
 
-            FilledTonalIconButton(
-                onClick = { showTrackDialog = true },
-                modifier = Modifier.size(48.dp)
+            // Plus menu: Publish Your App (Firebase) or Track GitHub Repo
+            Box {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clickable { showAddMenu = true }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Publish or Track App",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = showAddMenu,
+                    onDismissRequest = { showAddMenu = false }
+                ) {
+                    if (uiState.remoteConfig.allowSubmissions) {
+                        DropdownMenuItem(
+                            text = { Text("Publish Your App") },
+                            leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) },
+                            onClick = {
+                                showAddMenu = false
+                                onOpenPublishApp()
+                            }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Track GitHub Repo") },
+                        leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                        onClick = {
+                            showAddMenu = false
+                            showTrackDialog = true
+                        }
+                    )
+                }
+            }
+
+            // Clean Settings Avatar Button
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clickable(onClick = onOpenSettings)
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Track GitHub Repo")
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
 
-        // Exact Google Play Store Sub-Tabs Bar
+        // Play Store Sub-Tabs Bar
         if (uiState.searchQuery.isBlank()) {
             ScrollableTabRow(
                 selectedTabIndex = selectedPlayTab,
@@ -188,29 +271,71 @@ fun HomeScreen(
             }
         }
 
+        // Real-Time Admin Announcement Banner (Controlled via Firebase /config/announcement)
+        val ann = uiState.remoteConfig.announcement
+        if (ann.enabled && !uiState.announcementDismissed && (ann.title.isNotBlank() || ann.message.isNotBlank())) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clickable(enabled = ann.actionUrl.startsWith("https://")) {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ann.actionUrl))) }
+                    },
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Campaign,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (ann.title.isNotBlank()) {
+                            Text(
+                                text = ann.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        if (ann.message.isNotBlank()) {
+                            Text(
+                                text = ann.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDismissAnnouncement, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Dismiss",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+        }
+
         PullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize()
         ) {
             when {
-                uiState.isLoading && uiState.apps.isEmpty() -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        ShimmerBox(modifier = Modifier.fillMaxWidth().height(185.dp), cornerRadius = 24.dp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            repeat(3) {
-                                ShimmerBox(modifier = Modifier.weight(1f).height(110.dp), cornerRadius = 20.dp)
-                            }
-                        }
-                        repeat(4) {
-                            ShimmerBox(modifier = Modifier.fillMaxWidth().height(72.dp), cornerRadius = 18.dp)
-                        }
-                    }
+                (uiState.isLoading && uiState.apps.isEmpty()) || (uiState.isRefreshing && uiState.apps.isEmpty()) -> {
+                    HomeShimmerSkeleton()
                 }
                 uiState.apps.isEmpty() && uiState.errorMessage != null -> {
                     Box(
@@ -264,7 +389,6 @@ fun HomeScreen(
                     }
                 }
                 selectedPlayTab == 1 -> {
-                    // Play Store "Top charts" Tab
                     LazyColumn(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -289,7 +413,6 @@ fun HomeScreen(
                     }
                 }
                 selectedPlayTab == 2 -> {
-                    // Play Store "Categories" Tab
                     val catGroups = uiState.apps.groupBy { it.category }.entries.toList()
                     val palette = listOf(
                         Color(0xFF01875F),
@@ -330,7 +453,6 @@ fun HomeScreen(
                     }
                 }
                 selectedPlayTab == 3 -> {
-                    // Play Store "Saved / Wishlist" Tab
                     val savedApps = uiState.apps.filter { it.isBookmarked }
                     LazyColumn(
                         contentPadding = PaddingValues(16.dp),
@@ -370,25 +492,18 @@ fun HomeScreen(
                     }
                 }
                 else -> {
-                    // Play Store "For you" Main Feed
                     LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        // Optional active category filter pill if user clicked a category
                         if (uiState.selectedCategory != "All" && uiState.selectedCategory != "Saved") {
                             item(key = "active_cat_chip") {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    FilterChip(
-                                        selected = true,
-                                        onClick = { onCategorySelect("All") },
-                                        label = { Text("${uiState.selectedCategory} ✕") }
-                                    )
-                                }
+                                FilterChip(
+                                    selected = true,
+                                    onClick = { onCategorySelect("All") },
+                                    label = { Text("${uiState.selectedCategory} ✕") }
+                                )
                             }
                         } else if (uiState.featuredApps.isNotEmpty()) {
                             item(key = "hero_carousel") {
@@ -570,5 +685,27 @@ fun HomeScreen(
                 TextButton(onClick = { showTrackDialog = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun HomeShimmerSkeleton() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ShimmerBox(modifier = Modifier.fillMaxWidth().height(186.dp), cornerRadius = 26.dp)
+        ShimmerBox(modifier = Modifier.width(150.dp).height(18.dp), cornerRadius = 8.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            repeat(3) {
+                ShimmerBox(modifier = Modifier.weight(1f).height(116.dp), cornerRadius = 20.dp)
+            }
+        }
+        ShimmerBox(modifier = Modifier.width(170.dp).height(18.dp), cornerRadius = 8.dp)
+        repeat(4) {
+            ShimmerBox(modifier = Modifier.fillMaxWidth().height(74.dp), cornerRadius = 20.dp)
+        }
     }
 }

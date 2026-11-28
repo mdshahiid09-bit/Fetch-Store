@@ -1,0 +1,180 @@
+package com.fetchstore.shahid.app.data.remote
+
+import com.fetchstore.shahid.app.BuildConfig
+import com.fetchstore.shahid.app.domain.AnnouncementConfig
+import com.fetchstore.shahid.app.domain.AppSubmissionRequest
+import com.fetchstore.shahid.app.domain.MaintenanceConfig
+import com.fetchstore.shahid.app.domain.RemoteForceUpdateConfig
+import com.fetchstore.shahid.app.domain.StoreRemoteConfig
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ServerValue
+import com.google.firebase.database.ValueEventListener
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class FirebaseStoreService @Inject constructor() {
+
+    private val database: FirebaseDatabase by lazy {
+        FirebaseDatabase.getInstance(BuildConfig.FIREBASE_RTDB_URL).apply {
+            runCatching { setPersistenceEnabled(true) }
+        }
+    }
+
+    /**
+     * Real-time listener for /config (Maintenance, Forced Update, Announcements, Submissions toggle).
+     */
+    fun observeRemoteConfig(): Flow<StoreRemoteConfig> = callbackFlow {
+        val ref = database.getReference("config")
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val maintSnap = snapshot.child("maintenance")
+                val annSnap = snapshot.child("announcement")
+                val updSnap = snapshot.child("forceUpdate")
+
+                val config = StoreRemoteConfig(
+                    maintenance = MaintenanceConfig(
+                        enabled = maintSnap.child("enabled").getValue(Boolean::class.java) ?: false,
+                        title = maintSnap.child("title").getValue(String::class.java)
+                            ?.takeIf { it.isNotBlank() } ?: "Store Under Maintenance",
+                        message = maintSnap.child("message").getValue(String::class.java)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "Fetch Store is currently undergoing maintenance. Please check back shortly.",
+                        eta = maintSnap.child("eta").getValue(String::class.java).orEmpty()
+                    ),
+                    announcement = AnnouncementConfig(
+                        enabled = annSnap.child("enabled").getValue(Boolean::class.java) ?: false,
+                        title = annSnap.child("title").getValue(String::class.java).orEmpty(),
+                        message = annSnap.child("message").getValue(String::class.java).orEmpty(),
+                        actionUrl = annSnap.child("actionUrl").getValue(String::class.java).orEmpty()
+                    ),
+                    forceUpdate = RemoteForceUpdateConfig(
+                        enabled = updSnap.child("enabled").getValue(Boolean::class.java) ?: false,
+                        minVersion = updSnap.child("minVersion").getValue(String::class.java).orEmpty(),
+                        apkUrl = updSnap.child("apkUrl").getValue(String::class.java).orEmpty(),
+                        changelog = updSnap.child("changelog").getValue(String::class.java).orEmpty()
+                    ),
+                    allowSubmissions = snapshot.child("allowSubmissions").getValue(Boolean::class.java) ?: true
+                )
+                trySend(config)
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                // Keep last known config silently on offline/cancel
+            }
+        }
+        ref.addValueEventListener(listener)
+        awaitClose { ref.removeEventListener(listener) }
+    }
+
+    /**
+     * Real-time listener for /apps added & managed from the Admin Panel.
+     */
+    fun observeFirebaseApps(): Flow<List<RemoteAppItem>> = callbackFlow {
+        val ref = database.getReference("apps")
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val items = mutableListOf<RemoteAppItem>()
+                for (child in snapshot.children) {
+                    val enabled = child.child("enabled").getValue(Boolean::class.java) ?: true
+                    if (!enabled) continue
+
+                    val id = child.child("id").getValue(String::class.java)
+                        ?.takeIf { it.isNotBlank() } ?: child.key ?: continue
+                    val name = child.child("name").getValue(String::class.java)
+                        ?.takeIf { it.isNotBlank() } ?: continue
+                    val pkg = child.child("packageName").getValue(String::class.java)
+                        ?.takeIf { it.isNotBlank() } ?: continue
+
+                    val screenshots = child.child("screenshots").children
+                        .mapNotNull { it.getValue(String::class.java) }
+                        .filter { it.isNotBlank() }
+                    val tags = child.child("tags").children
+                        .mapNotNull { it.getValue(String::class.java) }
+                        .filter { it.isNotBlank() }
+
+                    items += RemoteAppItem(
+                        id = id,
+                        name = name,
+                        packageName = pkg,
+                        developer = child.child("developer").getValue(String::class.java).orEmpty().ifBlank { "Developer" },
+                        category = child.child("category").getValue(String::class.java).orEmpty().ifBlank { "Utilities" },
+                        tagline = child.child("tagline").getValue(String::class.java).orEmpty(),
+                        description = child.child("description").getValue(String::class.java).orEmpty(),
+                        iconUrl = child.child("iconUrl").getValue(String::class.java).orEmpty(),
+                        screenshots = screenshots,
+                        githubRepo = child.child("githubRepo").getValue(String::class.java)?.takeIf { it.isNotBlank() },
+                        apkAssetMatch = child.child("apkAssetMatch").getValue(String::class.java).orEmpty().ifBlank { ".apk" },
+                        directApkUrl = child.child("directApkUrl").getValue(String::class.java)?.takeIf { it.isNotBlank() },
+                        versionName = child.child("versionName").getValue(String::class.java).orEmpty().ifBlank { "1.0.0" },
+                        versionCode = child.child("versionCode").getValue(Long::class.java) ?: 1L,
+                        changelog = child.child("changelog").getValue(String::class.java).orEmpty(),
+                        tags = tags,
+                        featured = child.child("featured").getValue(Boolean::class.java) ?: false
+                    )
+                }
+                trySend(items)
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        ref.addValueEventListener(listener)
+        awaitClose { ref.removeEventListener(listener) }
+    }
+
+    /**
+     * Real-time listener for /repositories added by Admin (extra catalog.json feeds).
+     */
+    fun observeAdminRepositories(): Flow<List<String>> = callbackFlow {
+        val ref = database.getReference("repositories")
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val urls = mutableListOf<String>()
+                for (child in snapshot.children) {
+                    val enabled = child.child("enabled").getValue(Boolean::class.java) ?: true
+                    val url = child.child("url").getValue(String::class.java)?.trim().orEmpty()
+                    if (enabled && url.startsWith("https://")) {
+                        urls += url
+                    }
+                }
+                trySend(urls)
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        ref.addValueEventListener(listener)
+        awaitClose { ref.removeEventListener(listener) }
+    }
+
+    /**
+     * Submits a user's open-source GitHub app into /submissions for Admin review.
+     */
+    suspend fun submitUserApp(request: AppSubmissionRequest): Result<String> = runCatching {
+        val ref = database.getReference("submissions").push()
+        val key = ref.key ?: throw IllegalStateException("Could not create submission key")
+        val payload = mapOf(
+            "id" to key,
+            "appName" to request.appName.trim(),
+            "packageName" to request.packageName.trim(),
+            "developer" to request.developer.trim(),
+            "githubRepo" to request.githubRepo.trim(),
+            "category" to request.category.trim(),
+            "tagline" to request.tagline.trim(),
+            "description" to request.description.trim(),
+            "iconUrl" to request.iconUrl.trim(),
+            "screenshots" to request.screenshots,
+            "apkAssetMatch" to request.apkAssetMatch.trim().ifBlank { ".apk" },
+            "contactEmail" to request.contactEmail.trim(),
+            "status" to "pending",
+            "submittedAt" to ServerValue.TIMESTAMP
+        )
+        ref.setValue(payload).await()
+        key
+    }
+}

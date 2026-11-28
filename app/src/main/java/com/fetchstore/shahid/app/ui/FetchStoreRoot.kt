@@ -290,13 +290,10 @@ fun FetchStoreRoot(
                     Text("Version: ${report.versionName} (${report.versionCode})", style = MaterialTheme.typography.bodyMedium)
                     Text("SDK: min ${report.minSdk} / target ${report.targetSdk}", style = MaterialTheme.typography.bodyMedium)
                     Text("Size: ${formatBytes(report.fileSizeBytes)}", style = MaterialTheme.typography.bodyMedium)
-                    Text("SHA-256 Cert:
-${report.sha256Signature}", style = MaterialTheme.typography.labelMedium)
+                    Text("SHA-256 Cert:\n${report.sha256Signature}", style = MaterialTheme.typography.labelMedium)
                     Text(
-                        "Permissions (${report.permissions.size}):
-" +
-                            report.permissions.take(15).joinToString("
-") { "• ${it.substringAfterLast('.')}" },
+                        "Permissions (${report.permissions.size}):\n" +
+                            report.permissions.take(15).joinToString("\n") { "• ${it.substringAfterLast('.')}" },
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -317,7 +314,7 @@ private fun InstallPermissionDialog(
         onDismissRequest = onDismiss,
         title = { Text("Allow App Installs") },
         text = {
-            Text("Fetch Store needs permission to install APKs on this device. Enable "Allow from this source" in Android Settings to continue.")
+            Text("Fetch Store needs permission to install APKs on this device. Enable \"Allow from this source\" in Android Settings to continue.")
         },
         confirmButton = {
             TextButton(onClick = onOpenSettings) { Text("Open Settings") }

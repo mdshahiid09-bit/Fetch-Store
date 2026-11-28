@@ -45,6 +45,9 @@ interface CatalogDao {
     @Query("DELETE FROM download_history WHERE appId = :appId")
     suspend fun deleteDownloadHistory(appId: String)
 
+    @Query("DELETE FROM download_history")
+    suspend fun clearAllDownloadHistory()
+
     @Query("SELECT appId FROM bookmarks")
     fun observeBookmarkIds(): Flow<List<String>>
 

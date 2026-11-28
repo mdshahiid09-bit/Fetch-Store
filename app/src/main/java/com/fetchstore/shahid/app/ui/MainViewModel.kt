@@ -570,6 +570,16 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun deleteAllHistoryApks() {
+        viewModelScope.launch {
+            val entries = _uiState.value.downloadHistory
+            entries.forEach { downloadManager.deleteDownloadedApk(it.filePath) }
+            repository.clearAllDownloadHistory()
+            downloadManager.clearFinished()
+            _events.send(UiEvent.ShowMessage("Deleted all downloaded APKs"))
+        }
+    }
+
     fun cycleThemeMode() {
         viewModelScope.launch {
             val modes = ThemeMode.entries

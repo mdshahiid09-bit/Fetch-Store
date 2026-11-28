@@ -360,12 +360,15 @@ fun FetchStoreRoot(
                         StoreTab.DOWNLOADS -> DownloadsScreen(
                             downloads = downloads,
                             history = uiState.downloadHistory,
+                            catalogApps = uiState.apps,
+                            installedApps = uiState.installedApps,
                             onCancel = { pendingCancelAppId = it },
                             onRetry = viewModel::retryDownload,
                             onInstallPath = viewModel::installApkFile,
                             onInspectPath = viewModel::inspectApkFile,
                             onSharePath = viewModel::shareApkFile,
-                            onDeleteHistory = { pendingDeleteHistory = it }
+                            onDeleteHistory = { pendingDeleteHistory = it },
+                            onDeleteAllHistory = viewModel::deleteAllHistoryApks
                         )
 
                         StoreTab.SETTINGS -> SettingsScreen(

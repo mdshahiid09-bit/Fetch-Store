@@ -462,6 +462,10 @@ class StoreRepository @Inject constructor(
         dao.deleteDownloadHistory(appId)
     }
 
+    suspend fun clearAllDownloadHistory() {
+        dao.clearAllDownloadHistory()
+    }
+
     suspend fun clearAllCache() = withContext(Dispatchers.IO) {
         dao.clearReleases()
     }

@@ -453,7 +453,7 @@ fun FetchStoreRoot(
                                 user = uiState.currentUser,
                                 savedApps = savedList,
                                 recentlyViewed = recentList,
-                                installedCount = uiState.installedApps.size,
+                                installedCount = uiState.apps.count { it.packageName in uiState.installedApps },
                                 submissionsCount = mySubmissions.size,
                                 onOpenSignIn = viewModel::openAuthLanding,
                                 onOpenMyAppsStudio = { showMyAppsStudio = true },

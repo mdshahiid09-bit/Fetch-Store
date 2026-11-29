@@ -90,7 +90,8 @@ data class MainUiState(
     val searchHistory: List<String> = emptyList(),
     val activeAppReviews: List<AppReview> = emptyList(),
     val developerGithubRepos: List<DeveloperGithubRepo> = emptyList(),
-    val isLoadingDeveloperRepos: Boolean = false
+    val isLoadingDeveloperRepos: Boolean = false,
+    val trackingRepoSlug: String? = null
 ) {
     val categories: List<String>
         get() = listOf("All", "Saved") + apps.map { it.category }.distinct().sorted()
@@ -366,13 +367,16 @@ class MainViewModel @Inject constructor(
 
     fun trackGithubRepo(repoInput: String) {
         viewModelScope.launch {
-            _events.send(UiEvent.ShowMessage("Fetching latest release from GitHub..."))
+            _uiState.update { it.copy(trackingRepoSlug = repoInput) }
+            _events.send(UiEvent.ShowMessage("Checking latest APK for $repoInput..."))
             repository.trackCustomGithubRepo(repoInput)
                 .onSuccess { name ->
-                    _events.send(UiEvent.ShowMessage("Added $name to Fetch Store"))
+                    _uiState.update { it.copy(trackingRepoSlug = null) }
+                    _events.send(UiEvent.ShowMessage("Added $name to Fetch Store!"))
                 }
                 .onFailure { err ->
-                    _events.send(UiEvent.ShowMessage(err.message ?: "Could not track repository"))
+                    _uiState.update { it.copy(trackingRepoSlug = null) }
+                    _events.send(UiEvent.ShowMessage("Could not add: ${err.message ?: "No APK release found"}"))
                 }
         }
     }

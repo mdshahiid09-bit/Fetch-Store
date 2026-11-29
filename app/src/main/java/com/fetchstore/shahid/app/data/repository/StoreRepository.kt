@@ -549,8 +549,19 @@ class StoreRepository @Inject constructor(
             if (clean.isBlank()) return@runCatching emptyList()
             val pat = preferences.settingsFlow.first().githubPat
             val auth = pat.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
+            val androidLangs = setOf("kotlin", "java", "dart", "c++", "c", "c#", "flutter")
+            val excludedNames = listOf(".github", ".github.io", "website", "docs", "server", "backend", "bot", "wiki")
             gitHubApi.getOwnerRepos(clean, sort = "updated", perPage = 30, authHeader = auth)
-                .filter { !it.fork && !it.archived && it.fullName.isNotBlank() }
+                .filter { dto ->
+                    val nameLower = dto.name.lowercase()
+                    val langLower = dto.language?.lowercase().orEmpty()
+                    val descLower = dto.description?.lowercase().orEmpty()
+                    !dto.fork &&
+                        !dto.archived &&
+                        dto.fullName.isNotBlank() &&
+                        excludedNames.none { nameLower.contains(it) } &&
+                        (langLower in androidLangs || "android" in descLower || "apk" in descLower || "app" in descLower)
+                }
                 .sortedByDescending { it.stargazersCount }
                 .map { dto ->
                     DeveloperGithubRepo(

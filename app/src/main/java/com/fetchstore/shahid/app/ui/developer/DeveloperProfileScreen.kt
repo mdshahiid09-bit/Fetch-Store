@@ -27,6 +27,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,12 +39,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,18 +74,21 @@ fun DeveloperProfileScreen(
     developerApps: List<AppCatalogItem>,
     extraGithubRepos: List<DeveloperGithubRepo>,
     isLoadingGithubRepos: Boolean,
+    trackingRepoSlug: String?,
     installedApps: Map<String, InstalledAppInfo>,
     downloads: Map<String, DownloadTask>,
     settings: UserSettings,
+    snackbarHostState: SnackbarHostState,
     onLoadGithubRepos: (String?) -> Unit,
     onTrackGithubRepo: (String) -> Unit,
     onBack: () -> Unit,
     onOpenApp: (AppCatalogItem) -> Unit,
     onPrimaryAction: (AppCatalogItem) -> Unit,
-    onCancelDownload: (String) -> Unit
+    onCancelDownloadNow: (String) -> Unit
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
+    var pendingCancelId by remember { mutableStateOf<String?>(null) }
 
     val githubOwner = remember(developerApps) {
         developerApps.firstNotNullOfOrNull { app ->
@@ -103,6 +115,7 @@ fun DeveloperProfileScreen(
     val totalDownloads = remember(developerApps) { developerApps.sumOf { it.downloadCount } }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -240,11 +253,11 @@ fun DeveloperProfileScreen(
                     smoothAnimations = settings.smoothAnimations,
                     onOpenDetail = { onOpenApp(app) },
                     onPrimaryAction = { onPrimaryAction(app) },
-                    onCancelDownload = { onCancelDownload(app.id) }
+                    onCancelDownload = { pendingCancelId = app.id }
                 )
             }
 
-            if (!githubOwner.isNullOrBlank()) {
+            if (!githubOwner.isNullOrBlank() && (isLoadingGithubRepos || moreRepos.isNotEmpty())) {
                 item(key = "more_gh_hdr") {
                     Spacer(Modifier.height(6.dp))
                     Row(
@@ -253,7 +266,7 @@ fun DeveloperProfileScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "More from $githubOwner on GitHub",
+                            text = "More Android Apps by $githubOwner",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -263,65 +276,61 @@ fun DeveloperProfileScreen(
                     }
                 }
 
-                if (!isLoadingGithubRepos && moreRepos.isEmpty()) {
-                    item(key = "no_more_gh") {
-                        Text(
-                            text = "All available GitHub repos for $githubOwner are already shown above (or GitHub API rate limit reached).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    items(moreRepos, key = { it.fullName }) { repo ->
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                items(moreRepos, key = { it.fullName }) { repo ->
+                    val isAdding = trackingRepoSlug.equals(repo.fullName, ignoreCase = true)
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = repo.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = repo.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = repo.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp)
                                     )
+                                    Spacer(Modifier.width(3.dp))
                                     Text(
-                                        text = repo.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = buildString {
+                                            append(formatDevCount(repo.stars.toLong()))
+                                            if (repo.language.isNotBlank()) append(" • ${repo.language}")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
                                     )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            Icons.Rounded.Star,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Spacer(Modifier.width(3.dp))
-                                        Text(
-                                            text = buildString {
-                                                append(formatDevCount(repo.stars.toLong()))
-                                                if (repo.language.isNotBlank()) append(" • ${repo.language}")
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                FilledTonalButton(
-                                    onClick = { onTrackGithubRepo(repo.fullName) },
-                                    shape = CircleShape,
-                                    modifier = Modifier.height(36.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-                                ) {
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            FilledTonalButton(
+                                onClick = { onTrackGithubRepo(repo.fullName) },
+                                enabled = trackingRepoSlug == null,
+                                shape = CircleShape,
+                                modifier = Modifier.height(36.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                            ) {
+                                if (isAdding) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
                                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("Add", maxLines = 1, softWrap = false)
@@ -332,6 +341,27 @@ fun DeveloperProfileScreen(
                 }
             }
         }
+    }
+
+    pendingCancelId?.let { appId ->
+        val task = downloads[appId]
+        AlertDialog(
+            onDismissRequest = { pendingCancelId = null },
+            icon = { Icon(Icons.Rounded.WarningAmber, contentDescription = null) },
+            title = { Text("Cancel Download?") },
+            text = { Text("Stop downloading ${task?.appName ?: "this app"} (${task?.progressPercent ?: 0}% completed)?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onCancelDownloadNow(appId)
+                        pendingCancelId = null
+                    }
+                ) { Text("Stop Download") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCancelId = null }) { Text("Keep Downloading") }
+            }
+        )
     }
 }
 

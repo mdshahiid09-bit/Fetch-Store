@@ -327,9 +327,11 @@ fun FetchStoreRoot(
             developerApps = devApps,
             extraGithubRepos = uiState.developerGithubRepos,
             isLoadingGithubRepos = uiState.isLoadingDeveloperRepos,
+            trackingRepoSlug = uiState.trackingRepoSlug,
             installedApps = uiState.installedApps,
             downloads = downloads,
             settings = settings,
+            snackbarHostState = snackbarHostState,
             onLoadGithubRepos = viewModel::loadDeveloperGithubRepos,
             onTrackGithubRepo = viewModel::trackGithubRepo,
             onBack = { selectedDeveloper = null },
@@ -338,7 +340,7 @@ fun FetchStoreRoot(
                 selectedAppId = app.id
             },
             onPrimaryAction = viewModel::onPrimaryAppAction,
-            onCancelDownload = { pendingCancelAppId = it }
+            onCancelDownloadNow = viewModel::cancelDownload
         )
         return
     }

@@ -219,17 +219,40 @@ class StoreRepository @Inject constructor(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun observeMySubmissions(): Flow<List<UserSubmissionRecord>> {
-        return preferences.mySubmissionIdsFlow.flatMapLatest { ids ->
+    fun observeMySubmissions(uid: String? = null): Flow<List<UserSubmissionRecord>> {
+        val localFlow = preferences.mySubmissionIdsFlow.flatMapLatest { ids ->
             firebaseService.observeUserSubmissions(ids)
+        }
+        val uidFlow = firebaseService.observeUserSubmissionsByUid(uid.orEmpty())
+        return combine(localFlow, uidFlow) { localList, uidList ->
+            val merged = LinkedHashMap<String, UserSubmissionRecord>()
+            localList.forEach { merged[it.id] = it }
+            uidList.forEach { merged[it.id] = it }
+            merged.values.sortedByDescending { it.submittedAt }
         }
     }
 
-    suspend fun submitUserAppToFirebase(request: AppSubmissionRequest): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun submitUserAppToFirebase(
+        request: AppSubmissionRequest,
+        submittedByUid: String = ""
+    ): Result<String> = withContext(Dispatchers.IO) {
         val cleanSlug = runCatching { normalizeRepoSlug(request.githubRepo) }.getOrElse { request.githubRepo.trim() }
-        firebaseService.submitUserApp(request.copy(githubRepo = cleanSlug)).onSuccess { pushId ->
+        firebaseService.submitUserApp(request.copy(githubRepo = cleanSlug), submittedByUid).onSuccess { pushId ->
             preferences.addMySubmissionId(pushId)
         }
+    }
+
+    suspend fun updateUserSubmission(
+        submissionId: String,
+        request: AppSubmissionRequest,
+        resetToPending: Boolean = true
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanSlug = runCatching { normalizeRepoSlug(request.githubRepo) }.getOrElse { request.githubRepo.trim() }
+        firebaseService.updateUserSubmission(submissionId, request.copy(githubRepo = cleanSlug), resetToPending)
+    }
+
+    suspend fun withdrawUserSubmission(submissionId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        firebaseService.withdrawSubmission(submissionId)
     }
 
     private fun normalizeRepoSlug(rawInput: String): String {

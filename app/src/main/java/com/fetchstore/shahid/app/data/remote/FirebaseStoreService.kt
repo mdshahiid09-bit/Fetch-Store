@@ -157,7 +157,10 @@ class FirebaseStoreService @Inject constructor() {
     /**
      * Submits a user's open-source GitHub app into /submissions for Admin review.
      */
-    suspend fun submitUserApp(request: AppSubmissionRequest): Result<String> = runCatching {
+    suspend fun submitUserApp(
+        request: AppSubmissionRequest,
+        submittedByUid: String = ""
+    ): Result<String> = runCatching {
         val ref = database.getReference("submissions").push()
         val key = ref.key ?: throw IllegalStateException("Could not create submission key")
         val payload = mapOf(
@@ -173,6 +176,7 @@ class FirebaseStoreService @Inject constructor() {
             "screenshots" to request.screenshots,
             "apkAssetMatch" to request.apkAssetMatch.trim().ifBlank { ".apk" },
             "contactEmail" to request.contactEmail.trim(),
+            "submittedByUid" to submittedByUid.trim(),
             "status" to "pending",
             "adminReason" to "",
             "reviewedAt" to 0L,
@@ -180,6 +184,83 @@ class FirebaseStoreService @Inject constructor() {
         )
         ref.setValue(payload).await()
         key
+    }
+
+    suspend fun updateUserSubmission(
+        submissionId: String,
+        request: AppSubmissionRequest,
+        resetToPending: Boolean = true
+    ): Result<Unit> = runCatching {
+        val updates = mutableMapOf<String, Any>(
+            "appName" to request.appName.trim(),
+            "packageName" to request.packageName.trim(),
+            "developer" to request.developer.trim(),
+            "githubRepo" to request.githubRepo.trim(),
+            "category" to request.category.trim(),
+            "tagline" to request.tagline.trim(),
+            "description" to request.description.trim(),
+            "iconUrl" to request.iconUrl.trim(),
+            "screenshots" to request.screenshots,
+            "apkAssetMatch" to request.apkAssetMatch.trim().ifBlank { ".apk" },
+            "contactEmail" to request.contactEmail.trim(),
+            "submittedAt" to ServerValue.TIMESTAMP
+        )
+        if (resetToPending) {
+            updates["status"] = "pending"
+            updates["adminReason"] = ""
+        }
+        database.getReference("submissions").child(submissionId).updateChildren(updates).await()
+    }
+
+    suspend fun withdrawSubmission(submissionId: String): Result<Unit> = runCatching {
+        database.getReference("submissions").child(submissionId).removeValue().await()
+    }
+
+    private fun parseSubmissionSnapshot(subId: String, snapshot: DataSnapshot): UserSubmissionRecord {
+        val shots = snapshot.child("screenshots").children
+            .mapNotNull { it.getValue(String::class.java) }
+            .filter { it.isNotBlank() }
+        return UserSubmissionRecord(
+            id = subId,
+            appName = snapshot.child("appName").getValue(String::class.java).orEmpty(),
+            packageName = snapshot.child("packageName").getValue(String::class.java).orEmpty(),
+            githubRepo = snapshot.child("githubRepo").getValue(String::class.java).orEmpty(),
+            category = snapshot.child("category").getValue(String::class.java).orEmpty().ifBlank { "Utilities" },
+            status = snapshot.child("status").getValue(String::class.java).orEmpty().ifBlank { "pending" },
+            adminReason = snapshot.child("adminReason").getValue(String::class.java).orEmpty(),
+            submittedAt = snapshot.child("submittedAt").getValue(Long::class.java) ?: 0L,
+            developer = snapshot.child("developer").getValue(String::class.java).orEmpty(),
+            tagline = snapshot.child("tagline").getValue(String::class.java).orEmpty(),
+            description = snapshot.child("description").getValue(String::class.java).orEmpty(),
+            iconUrl = snapshot.child("iconUrl").getValue(String::class.java).orEmpty(),
+            screenshots = shots,
+            apkAssetMatch = snapshot.child("apkAssetMatch").getValue(String::class.java).orEmpty().ifBlank { ".apk" },
+            contactEmail = snapshot.child("contactEmail").getValue(String::class.java).orEmpty(),
+            submittedByUid = snapshot.child("submittedByUid").getValue(String::class.java).orEmpty(),
+            reviewedAt = snapshot.child("reviewedAt").getValue(Long::class.java) ?: 0L
+        )
+    }
+
+    fun observeUserSubmissionsByUid(uid: String): Flow<List<UserSubmissionRecord>> = callbackFlow {
+        if (uid.isBlank()) {
+            trySend(emptyList())
+            awaitClose { }
+            return@callbackFlow
+        }
+        val query = database.getReference("submissions").orderByChild("submittedByUid").equalTo(uid)
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val list = snapshot.children.mapNotNull { child ->
+                    val key = child.key ?: return@mapNotNull null
+                    parseSubmissionSnapshot(key, child)
+                }.sortedByDescending { it.submittedAt }
+                trySend(list)
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        query.addValueEventListener(listener)
+        awaitClose { query.removeEventListener(listener) }
     }
 
     /**
@@ -201,16 +282,7 @@ class FirebaseStoreService @Inject constructor() {
                     if (!snapshot.exists()) {
                         records.remove(subId)
                     } else {
-                        records[subId] = UserSubmissionRecord(
-                            id = subId,
-                            appName = snapshot.child("appName").getValue(String::class.java).orEmpty(),
-                            packageName = snapshot.child("packageName").getValue(String::class.java).orEmpty(),
-                            githubRepo = snapshot.child("githubRepo").getValue(String::class.java).orEmpty(),
-                            category = snapshot.child("category").getValue(String::class.java).orEmpty(),
-                            status = snapshot.child("status").getValue(String::class.java).orEmpty().ifBlank { "pending" },
-                            adminReason = snapshot.child("adminReason").getValue(String::class.java).orEmpty(),
-                            submittedAt = snapshot.child("submittedAt").getValue(Long::class.java) ?: 0L
-                        )
+                        records[subId] = parseSubmissionSnapshot(subId, snapshot)
                     }
                     trySend(records.values.sortedByDescending { it.submittedAt })
                 }

@@ -73,6 +73,7 @@ import com.fetchstore.shahid.app.ui.onboarding.FetchSplashScreen
 import com.fetchstore.shahid.app.ui.auth.AuthLandingScreen
 import com.fetchstore.shahid.app.ui.onboarding.OnboardingScreen
 import com.fetchstore.shahid.app.ui.profile.ProfileScreen
+import com.fetchstore.shahid.app.ui.studio.MyAppsStudioScreen
 import com.fetchstore.shahid.app.ui.publish.PublishAppScreen
 import com.fetchstore.shahid.app.ui.settings.SettingsScreen
 import com.fetchstore.shahid.app.ui.updates.UpdatesScreen
@@ -99,6 +100,7 @@ fun FetchStoreRoot(
 
     var showSplash by remember { mutableStateOf(true) }
     var showPublishScreen by remember { mutableStateOf(false) }
+    var showMyAppsStudio by remember { mutableStateOf(false) }
     var currentTab by remember { mutableStateOf(StoreTab.HOME) }
     var selectedAppId by remember { mutableStateOf<String?>(null) }
 
@@ -237,6 +239,32 @@ fun FetchStoreRoot(
                 }
             )
         }
+        return
+    }
+
+    // 4.5. Dedicated My Apps / Developer Studio Screen
+    if (showMyAppsStudio) {
+        MyAppsStudioScreen(
+            currentUser = uiState.currentUser,
+            submissions = mySubmissions,
+            liveCatalog = uiState.apps,
+            isBusy = uiState.isSubmittingApp,
+            onBack = { showMyAppsStudio = false },
+            onPublishNewApp = {
+                showMyAppsStudio = false
+                showPublishScreen = true
+            },
+            onOpenLiveApp = { liveApp ->
+                showMyAppsStudio = false
+                selectedAppId = liveApp.id
+            },
+            onUpdateSubmission = viewModel::updateMySubmission,
+            onWithdrawSubmission = viewModel::withdrawMySubmission,
+            onSignInClick = {
+                showMyAppsStudio = false
+                viewModel.openAuthLanding()
+            }
+        )
         return
     }
 
@@ -428,6 +456,7 @@ fun FetchStoreRoot(
                                 installedCount = uiState.installedApps.size,
                                 submissionsCount = mySubmissions.size,
                                 onOpenSignIn = viewModel::openAuthLanding,
+                                onOpenMyAppsStudio = { showMyAppsStudio = true },
                                 onOpenPublishApp = { showPublishScreen = true },
                                 onOpenApp = { selectedAppId = it.id },
                                 onUpdateName = viewModel::updateDisplayName,

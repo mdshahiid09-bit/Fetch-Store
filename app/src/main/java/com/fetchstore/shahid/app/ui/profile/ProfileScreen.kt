@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -66,6 +67,7 @@ fun ProfileScreen(
     installedCount: Int,
     submissionsCount: Int,
     onOpenSignIn: () -> Unit,
+    onOpenMyAppsStudio: () -> Unit,
     onOpenPublishApp: () -> Unit,
     onOpenApp: (AppCatalogItem) -> Unit,
     onUpdateName: (String) -> Unit,
@@ -223,16 +225,29 @@ fun ProfileScreen(
             }
         }
 
-        // Publish App CTA
-        item(key = "publish_cta") {
-            FilledTonalButton(
-                onClick = onOpenPublishApp,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
-            ) {
-                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Publish Your App / Track Submissions", maxLines = 1, softWrap = false)
+        // Dedicated My Apps Studio + Publish New App Row
+        item(key = "studio_ctas") {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = onOpenMyAppsStudio,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp)
+                ) {
+                    Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("My Apps ($submissionsCount)", maxLines = 1, softWrap = false)
+                }
+                FilledTonalButton(
+                    onClick = onOpenPublishApp,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp)
+                ) {
+                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Publish App", maxLines = 1, softWrap = false)
+                }
             }
         }
 

@@ -37,7 +37,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -150,11 +152,14 @@ class MainViewModel @Inject constructor(
 
     val downloads: StateFlow<Map<String, DownloadTask>> = downloadManager.downloads
 
-    val mySubmissions: StateFlow<List<UserSubmissionRecord>> = repository.observeMySubmissions().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList()
-    )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val mySubmissions: StateFlow<List<UserSubmissionRecord>> = authService.observeCurrentUser()
+        .flatMapLatest { user -> repository.observeMySubmissions(user?.uid) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
 
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -344,7 +349,7 @@ class MainViewModel @Inject constructor(
     fun submitUserApp(request: AppSubmissionRequest) {
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmittingApp = true) }
-            repository.submitUserAppToFirebase(request)
+            repository.submitUserAppToFirebase(request, _uiState.value.currentUser?.uid.orEmpty())
                 .onSuccess {
                     _uiState.update { it.copy(isSubmittingApp = false, repoVerifyMessage = null) }
                     _events.send(UiEvent.SubmissionSuccess(request.appName))
@@ -892,6 +897,33 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             firebaseService.deleteAppReview(appId, uid)
                 .onSuccess { _events.send(UiEvent.ShowMessage("Review deleted")) }
+        }
+    }
+
+    fun updateMySubmission(
+        submissionId: String,
+        request: AppSubmissionRequest,
+        resetToPending: Boolean = true
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingApp = true) }
+            repository.updateUserSubmission(submissionId, request, resetToPending)
+                .onSuccess {
+                    _uiState.update { it.copy(isSubmittingApp = false) }
+                    _events.send(UiEvent.ShowMessage(if (resetToPending) "Updated & sent for review!" else "Submission updated!"))
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isSubmittingApp = false) }
+                    _events.send(UiEvent.ShowMessage("Update failed: ${err.message}"))
+                }
+        }
+    }
+
+    fun withdrawMySubmission(submissionId: String, appName: String) {
+        viewModelScope.launch {
+            repository.withdrawUserSubmission(submissionId)
+                .onSuccess { _events.send(UiEvent.ShowMessage("Withdrew "$appName" request")) }
+                .onFailure { err -> _events.send(UiEvent.ShowMessage("Withdraw failed: ${err.message}")) }
         }
     }
 }

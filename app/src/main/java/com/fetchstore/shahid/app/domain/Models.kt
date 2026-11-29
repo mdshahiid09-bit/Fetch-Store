@@ -78,7 +78,16 @@ data class UserSubmissionRecord(
     val category: String,
     val status: String = "pending",
     val adminReason: String = "",
-    val submittedAt: Long = 0L
+    val submittedAt: Long = 0L,
+    val developer: String = "",
+    val tagline: String = "",
+    val description: String = "",
+    val iconUrl: String = "",
+    val screenshots: List<String> = emptyList(),
+    val apkAssetMatch: String = ".apk",
+    val contactEmail: String = "",
+    val submittedByUid: String = "",
+    val reviewedAt: Long = 0L
 )
 
 data class AppCatalogItem(

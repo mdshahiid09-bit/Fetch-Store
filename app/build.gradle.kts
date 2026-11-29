@@ -41,6 +41,11 @@ android {
             "FIREBASE_RTDB_URL",
             "\"https://fetch-store-pro-default-rtdb.firebaseio.com\""
         )
+        buildConfigField(
+            "String",
+            "GOOGLE_WEB_CLIENT_ID",
+            "\"1060003324437-lspmdmidpnipuhttverfpkab5tfppu3e.apps.googleusercontent.com\""
+        )
     }
 
     signingConfigs {

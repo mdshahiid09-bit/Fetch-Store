@@ -77,7 +77,15 @@ data class MainUiState(
     val isVerifyingRepo: Boolean = false,
     val repoVerifyMessage: String? = null,
     val isSubmittingApp: Boolean = false,
-    val pendingInstallApkPath: String? = null
+    val pendingInstallApkPath: String? = null,
+    val currentUser: UserAccount? = null,
+    val isAuthBusy: Boolean = false,
+    val authError: String? = null,
+    val guestSkippedAuth: Boolean = false,
+    val showAuthLanding: Boolean = false,
+    val recentlyViewedIds: List<String> = emptyList(),
+    val searchHistory: List<String> = emptyList(),
+    val activeAppReviews: List<AppReview> = emptyList()
 ) {
     val categories: List<String>
         get() = listOf("All", "Saved") + apps.map { it.category }.distinct().sorted()

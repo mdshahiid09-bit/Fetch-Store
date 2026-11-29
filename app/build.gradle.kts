@@ -16,8 +16,8 @@ android {
         applicationId = "com.fetchstore.shahid.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 410
-        versionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "4.1.0"
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 420
+        versionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "4.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

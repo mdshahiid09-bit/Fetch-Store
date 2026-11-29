@@ -38,7 +38,13 @@ class PackageInstallerHelper @Inject constructor(
         }
 
         val inspected = runCatching { ApkInspector.inspect(context, apkFile) }.getOrNull()
-        val isSelfUpdate = inspected?.packageName == context.packageName
+        if (inspected == null || inspected.packageName.isBlank()) {
+            runCatching { apkFile.delete() }
+            return Result.failure(
+                IllegalArgumentException("Downloaded APK failed integrity verification and was removed. Please tap Install again.")
+            )
+        }
+        val isSelfUpdate = inspected.packageName == context.packageName
 
         // Self-updates MUST use system FileProvider installer so OEMs don't kill the session silently before confirmation
         if (isSelfUpdate || mode == InstallerMode.FILE_PROVIDER) {

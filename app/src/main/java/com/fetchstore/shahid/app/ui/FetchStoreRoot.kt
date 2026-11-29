@@ -67,6 +67,7 @@ import com.fetchstore.shahid.app.ui.components.ForcedUpdateGate
 import com.fetchstore.shahid.app.ui.components.MaintenanceScreen
 import com.fetchstore.shahid.app.ui.components.formatBytes
 import com.fetchstore.shahid.app.ui.detail.AppDetailScreen
+import com.fetchstore.shahid.app.ui.developer.DeveloperProfileScreen
 import com.fetchstore.shahid.app.ui.downloads.DownloadsScreen
 import com.fetchstore.shahid.app.ui.home.HomeScreen
 import com.fetchstore.shahid.app.ui.onboarding.FetchSplashScreen
@@ -103,6 +104,7 @@ fun FetchStoreRoot(
     var showMyAppsStudio by remember { mutableStateOf(false) }
     var currentTab by remember { mutableStateOf(StoreTab.HOME) }
     var selectedAppId by remember { mutableStateOf<String?>(null) }
+    var selectedDeveloper by remember { mutableStateOf<String?>(null) }
 
     // Confirmation Popups & Dialogs State
     var showInstallPermDialog by remember { mutableStateOf(false) }
@@ -307,6 +309,27 @@ fun FetchStoreRoot(
         showExitConfirmDialog = true
     }
 
+    selectedDeveloper?.let { devName ->
+        val devApps = remember(devName, uiState.apps) {
+            uiState.apps.filter { it.developer.equals(devName, ignoreCase = true) }
+        }
+        DeveloperProfileScreen(
+            developerName = devName,
+            developerApps = devApps,
+            installedApps = uiState.installedApps,
+            downloads = downloads,
+            settings = settings,
+            onBack = { selectedDeveloper = null },
+            onOpenApp = { app ->
+                selectedDeveloper = null
+                selectedAppId = app.id
+            },
+            onPrimaryAction = viewModel::onPrimaryAppAction,
+            onCancelDownload = { pendingCancelAppId = it }
+        )
+        return
+    }
+
     val selectedApp = selectedAppId?.let { id -> uiState.apps.firstOrNull { it.id == id } }
     if (selectedApp != null) {
         val historyEntry = uiState.downloadHistory.firstOrNull { it.appId == selectedApp.id }
@@ -331,6 +354,9 @@ fun FetchStoreRoot(
             onOpenRelatedApp = { rel ->
                 viewModel.clearVariantOptions()
                 selectedAppId = rel.id
+            },
+            onOpenDeveloper = { dev ->
+                selectedDeveloper = dev
             },
             onSubmitReview = { rating, comment -> viewModel.submitAppReview(selectedApp.id, rating, comment) },
             onDeleteReview = { viewModel.deleteMyReview(selectedApp.id) },

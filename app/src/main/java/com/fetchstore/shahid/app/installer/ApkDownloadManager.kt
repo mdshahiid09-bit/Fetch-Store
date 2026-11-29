@@ -177,6 +177,19 @@ class ApkDownloadManager @Inject constructor(
                     if (totalBytes > 0L && tempFile.length() < totalBytes) {
                         throw IllegalStateException("Incomplete download (${tempFile.length()} / $totalBytes bytes)")
                     }
+                    if (tempFile.length() < 32_768L) {
+                        throw IllegalStateException("Downloaded file is too small to be a valid APK (${tempFile.length()} bytes)")
+                    }
+                    val magic = ByteArray(4)
+                    val readMagic = tempFile.inputStream().use { it.read(magic) }
+                    val isZipApk = readMagic == 4 &&
+                        magic[0] == 0x50.toByte() &&
+                        magic[1] == 0x4B.toByte() &&
+                        magic[2] == 0x03.toByte() &&
+                        magic[3] == 0x04.toByte()
+                    if (!isZipApk) {
+                        throw IllegalStateException("Downloaded file is corrupted or not a valid APK archive")
+                    }
 
                     if (outputFile.exists()) outputFile.delete()
                     if (!tempFile.renameTo(outputFile)) {

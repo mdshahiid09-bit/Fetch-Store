@@ -132,6 +132,7 @@ fun AppDetailScreen(
     currentUser: UserAccount? = null,
     relatedApps: List<AppCatalogItem> = emptyList(),
     onOpenRelatedApp: (AppCatalogItem) -> Unit = {},
+    onOpenDeveloper: (String) -> Unit = {},
     onSubmitReview: (Int, String) -> Unit = { _, _ -> },
     onDeleteReview: () -> Unit = {},
     onRequireSignIn: () -> Unit = {},
@@ -255,12 +256,29 @@ fun AppDetailScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = app.developer,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onOpenDeveloper(app.developer) }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = app.developer,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "View all apps by ${app.developer}",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                     Spacer(Modifier.height(3.dp))
                     if (actionState == AppActionState.DOWNLOADING) {
                         Text(

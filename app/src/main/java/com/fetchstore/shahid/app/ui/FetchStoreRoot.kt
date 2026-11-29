@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -69,7 +70,9 @@ import com.fetchstore.shahid.app.ui.detail.AppDetailScreen
 import com.fetchstore.shahid.app.ui.downloads.DownloadsScreen
 import com.fetchstore.shahid.app.ui.home.HomeScreen
 import com.fetchstore.shahid.app.ui.onboarding.FetchSplashScreen
+import com.fetchstore.shahid.app.ui.auth.AuthLandingScreen
 import com.fetchstore.shahid.app.ui.onboarding.OnboardingScreen
+import com.fetchstore.shahid.app.ui.profile.ProfileScreen
 import com.fetchstore.shahid.app.ui.publish.PublishAppScreen
 import com.fetchstore.shahid.app.ui.settings.SettingsScreen
 import com.fetchstore.shahid.app.ui.updates.UpdatesScreen
@@ -78,6 +81,7 @@ private enum class StoreTab(val label: String) {
     HOME("Explore"),
     UPDATES("Updates"),
     DOWNLOADS("Downloads"),
+    ACCOUNT("Account"),
     SETTINGS("Settings")
 }
 
@@ -199,6 +203,21 @@ fun FetchStoreRoot(
         return
     }
 
+    // 3.5. Cool Authentication Landing Page (Continue with Google + Email/Password + Guest)
+    if ((uiState.currentUser == null && !uiState.guestSkippedAuth) || uiState.showAuthLanding) {
+        AuthLandingScreen(
+            isBusy = uiState.isAuthBusy,
+            errorMessage = uiState.authError,
+            onGoogleIdToken = viewModel::signInWithGoogleToken,
+            onGoogleError = viewModel::onGoogleSignInError,
+            onEmailSignIn = viewModel::signInWithEmail,
+            onEmailRegister = viewModel::registerWithEmail,
+            onForgotPassword = viewModel::sendPasswordReset,
+            onContinueAsGuest = viewModel::continueAsGuest
+        )
+        return
+    }
+
     // 4. Forced In-App Store Update Gate
     val forcedUpdate = uiState.forcedStoreUpdate
     if (forcedUpdate != null && forcedUpdate.isForced) {
@@ -265,6 +284,11 @@ fun FetchStoreRoot(
         val historyEntry = uiState.downloadHistory.firstOrNull { it.appId == selectedApp.id }
         val activeFilePath = downloads[selectedApp.id]?.filePath ?: historyEntry?.filePath
 
+        val relatedApps = remember(selectedApp.id, uiState.apps) {
+            uiState.apps.filter {
+                it.id != selectedApp.id && (it.category == selectedApp.category || it.developer.equals(selectedApp.developer, ignoreCase = true))
+            }
+        }
         AppDetailScreen(
             app = selectedApp,
             installed = uiState.installedApps[selectedApp.packageName],
@@ -273,11 +297,25 @@ fun FetchStoreRoot(
             variantOptions = uiState.variantOptions,
             isRefreshing = uiState.isRefreshingDetail,
             snackbarHostState = snackbarHostState,
+            reviews = uiState.activeAppReviews,
+            currentUser = uiState.currentUser,
+            relatedApps = relatedApps,
+            onOpenRelatedApp = { rel ->
+                viewModel.clearVariantOptions()
+                selectedAppId = rel.id
+            },
+            onSubmitReview = { rating, comment -> viewModel.submitAppReview(selectedApp.id, rating, comment) },
+            onDeleteReview = { viewModel.deleteMyReview(selectedApp.id) },
+            onRequireSignIn = viewModel::openAuthLanding,
             onBack = {
                 viewModel.clearVariantOptions()
                 selectedAppId = null
             },
-            onOpened = { viewModel.onAppOpened(selectedApp) },
+            onOpened = {
+                viewModel.onAppOpened(selectedApp)
+                viewModel.recordRecentlyViewed(selectedApp.id)
+                viewModel.observeReviewsForApp(selectedApp.id)
+            },
             onRefreshRelease = { viewModel.refreshAppRelease(selectedApp) },
             onToggleBookmark = { viewModel.toggleBookmark(selectedApp) },
             onPrimaryAction = { viewModel.onPrimaryAppAction(selectedApp) },
@@ -300,6 +338,7 @@ fun FetchStoreRoot(
                             StoreTab.HOME -> Icons.Rounded.Explore
                             StoreTab.UPDATES -> Icons.Rounded.SystemUpdateAlt
                             StoreTab.DOWNLOADS -> Icons.Rounded.Download
+                            StoreTab.ACCOUNT -> Icons.Rounded.Person
                             StoreTab.SETTINGS -> Icons.Rounded.Settings
                         }
                         val badgeCount = when (tab) {
@@ -310,7 +349,7 @@ fun FetchStoreRoot(
                         NavigationBarItem(
                             selected = currentTab == tab,
                             onClick = { currentTab = tab },
-                            label = { Text(tab.label) },
+                            label = { Text(tab.label, maxLines = 1, softWrap = false) },
                             icon = {
                                 if (badgeCount > 0) {
                                     BadgedBox(badge = { Badge { Text("$badgeCount") } }) {
@@ -375,6 +414,27 @@ fun FetchStoreRoot(
                             isRefreshing = uiState.isRefreshingDownloads,
                             onRefresh = viewModel::refreshDownloadsTab
                         )
+
+                        StoreTab.ACCOUNT -> {
+                            val savedList = remember(uiState.apps) { uiState.apps.filter { it.isBookmarked } }
+                            val recentList = remember(uiState.recentlyViewedIds, uiState.apps) {
+                                val map = uiState.apps.associateBy { it.id }
+                                uiState.recentlyViewedIds.mapNotNull { map[it] }
+                            }
+                            ProfileScreen(
+                                user = uiState.currentUser,
+                                savedApps = savedList,
+                                recentlyViewed = recentList,
+                                installedCount = uiState.installedApps.size,
+                                submissionsCount = mySubmissions.size,
+                                onOpenSignIn = viewModel::openAuthLanding,
+                                onOpenPublishApp = { showPublishScreen = true },
+                                onOpenApp = { selectedAppId = it.id },
+                                onUpdateName = viewModel::updateDisplayName,
+                                onSignOut = viewModel::signOutUser,
+                                onDeleteAccount = viewModel::deleteUserAccount
+                            )
+                        }
 
                         StoreTab.SETTINGS -> SettingsScreen(
                             settings = settings,

@@ -8,12 +8,17 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:1060003324437:android:66640300950ac9e6b3a41c",
+        "mobilesdk_app_id": "1:1060003324437:android:573139e591cb8851b3a41c",
         "android_client_info": {
-          "package_name": "com.fetchstore.shahid.app"
+          "package_name": "com.fetchstore.admin"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "1060003324437-lspmdmidpnipuhttverfpkab5tfppu3e.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyBDp2H2fms58YaowxYTcYr8PVkqUwQCXhQ"
@@ -21,7 +26,49 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1060003324437-lspmdmidpnipuhttverfpkab5tfppu3e.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1060003324437:android:66640300950ac9e6b3a41c",
+        "android_client_info": {
+          "package_name": "com.fetchstore.shahid.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1060003324437-r5k4833glln70kmv57kv1qjakpot19fb.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.fetchstore.shahid.app",
+            "certificate_hash": "8df80385b25f16e725d3558a2a291fdb1c92af7a"
+          }
+        },
+        {
+          "client_id": "1060003324437-lspmdmidpnipuhttverfpkab5tfppu3e.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBDp2H2fms58YaowxYTcYr8PVkqUwQCXhQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1060003324437-lspmdmidpnipuhttverfpkab5tfppu3e.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

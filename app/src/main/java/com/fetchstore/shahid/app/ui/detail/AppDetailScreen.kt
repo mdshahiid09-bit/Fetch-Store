@@ -43,6 +43,11 @@ import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.RateReview
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -87,6 +92,8 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import com.fetchstore.shahid.app.domain.AppCatalogItem
+import com.fetchstore.shahid.app.domain.AppReview
+import com.fetchstore.shahid.app.domain.UserAccount
 import com.fetchstore.shahid.app.domain.DownloadStatus
 import com.fetchstore.shahid.app.domain.DownloadTask
 import com.fetchstore.shahid.app.domain.InstalledAppInfo
@@ -136,6 +143,9 @@ fun AppDetailScreen(
     var changelogExpanded by remember { mutableStateOf(false) }
     var aboutExpanded by remember { mutableStateOf(false) }
     var zoomedScreenshot by remember { mutableStateOf<String?>(null) }
+    var showReviewDialog by remember { mutableStateOf(false) }
+    var draftRating by remember { mutableStateOf(5) }
+    var draftComment by remember { mutableStateOf("") }
 
     BackHandler(enabled = zoomedScreenshot != null) {
         zoomedScreenshot = null
@@ -546,6 +556,134 @@ fun AppDetailScreen(
                 }
             }
 
+
+            // Live User Ratings & Reviews Section (Firebase /reviews/{appId})
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Ratings & Reviews",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val avg = if (reviews.isNotEmpty()) reviews.map { it.rating }.average() else 0.0
+                    Text(
+                        text = if (reviews.isEmpty()) "No reviews yet — be the first!"
+                        else String.format("★ %.1f average • %d review%s", avg, reviews.size, if (reviews.size == 1) "" else "s"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                FilledTonalButton(
+                    onClick = {
+                        if (currentUser == null) {
+                            onRequireSignIn()
+                        } else {
+                            val mine = reviews.firstOrNull { it.uid == currentUser.uid }
+                            draftRating = mine?.rating ?: 5
+                            draftComment = mine?.comment.orEmpty()
+                            showReviewDialog = true
+                        }
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                ) {
+                    Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Write Review", maxLines = 1, softWrap = false)
+                }
+            }
+
+            if (reviews.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    reviews.take(6).forEach { rev ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(rev.authorName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "★".repeat(rev.rating),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        if (currentUser?.uid == rev.uid) {
+                                            IconButton(
+                                                onClick = onDeleteReview,
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Delete review",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (rev.comment.isNotBlank()) {
+                                    Text(rev.comment, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Similar & Developer Apps
+            if (relatedApps.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Similar & Related Apps",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(relatedApps.take(8), key = { it.id }) { rel ->
+                        Column(
+                            modifier = Modifier
+                                .width(84.dp)
+                                .clickable { onOpenRelatedApp(rel) },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            AsyncImage(
+                                model = rel.iconUrl,
+                                contentDescription = rel.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = rel.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(24.dp))
         }
         }
@@ -614,6 +752,50 @@ fun AppDetailScreen(
             }
         )
     }
+
+    if (showReviewDialog) {
+        AlertDialog(
+            onDismissRequest = { showReviewDialog = false },
+            title = { Text("Rate ${app.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        (1..5).forEach { star ->
+                            IconButton(onClick = { draftRating = star }) {
+                                Icon(
+                                    imageVector = if (star <= draftRating) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                    contentDescription = "$star stars",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = draftComment,
+                        onValueChange = { draftComment = it },
+                        label = { Text("Share your experience (optional)") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onSubmitReview(draftRating, draftComment)
+                    showReviewDialog = false
+                }) { Text("Post Review") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReviewDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
 }
 
 @Composable

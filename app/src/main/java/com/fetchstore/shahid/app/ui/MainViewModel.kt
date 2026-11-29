@@ -7,7 +7,11 @@ import com.fetchstore.shahid.app.BuildConfig
 import com.fetchstore.shahid.app.core.NotificationHelper
 import com.fetchstore.shahid.app.data.local.DownloadHistoryEntity
 import com.fetchstore.shahid.app.data.local.UserPreferences
+import com.fetchstore.shahid.app.data.remote.FirebaseAuthService
+import com.fetchstore.shahid.app.data.remote.FirebaseStoreService
 import com.fetchstore.shahid.app.data.repository.StoreRepository
+import com.fetchstore.shahid.app.domain.AppReview
+import com.fetchstore.shahid.app.domain.UserAccount
 import com.fetchstore.shahid.app.domain.ApkInspectionReport
 import com.fetchstore.shahid.app.domain.ApkInspector
 import com.fetchstore.shahid.app.domain.AppCatalogItem
@@ -120,6 +124,8 @@ data class MainUiState(
 class MainViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: StoreRepository,
+    private val authService: FirebaseAuthService,
+    private val firebaseService: FirebaseStoreService,
     private val preferences: UserPreferences,
     private val downloadManager: ApkDownloadManager,
     val installerHelper: PackageInstallerHelper
@@ -147,7 +153,10 @@ class MainViewModel @Inject constructor(
 
     private var adminRepoUrls: List<String> = emptyList()
 
+    private var reviewsJob: kotlinx.coroutines.Job? = null
+
     init {
+        observeAuth()
         observeLocalData()
         observeFirebaseRealtime()
         observeInstallCallbacks()
@@ -715,5 +724,166 @@ class MainViewModel @Inject constructor(
 
     companion object {
         const val SELF_UPDATE_ID = "__fetch_store_self_update__"
+    }
+
+    private fun observeAuth() {
+        viewModelScope.launch {
+            authService.observeCurrentUser().collect { user ->
+                _uiState.update {
+                    it.copy(
+                        currentUser = user,
+                        showAuthLanding = if (user != null) false else it.showAuthLanding
+                    )
+                }
+            }
+        }
+    }
+
+    fun openAuthLanding() {
+        _uiState.update { it.copy(showAuthLanding = true, authError = null) }
+    }
+
+    fun continueAsGuest() {
+        _uiState.update { it.copy(guestSkippedAuth = true, showAuthLanding = false, authError = null) }
+    }
+
+    fun signInWithGoogleToken(idToken: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAuthBusy = true, authError = null) }
+            authService.signInWithGoogleIdToken(idToken)
+                .onSuccess { acc ->
+                    _uiState.update { it.copy(isAuthBusy = false, showAuthLanding = false, guestSkippedAuth = false) }
+                    _events.send(UiEvent.ShowMessage("Welcome, ${acc.name}!"))
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isAuthBusy = false, authError = err.message ?: "Google Sign-In failed") }
+                }
+        }
+    }
+
+    fun onGoogleSignInError(msg: String) {
+        _uiState.update { it.copy(isAuthBusy = false, authError = msg) }
+    }
+
+    fun signInWithEmail(email: String, password: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAuthBusy = true, authError = null) }
+            authService.signInWithEmail(email, password)
+                .onSuccess { acc ->
+                    _uiState.update { it.copy(isAuthBusy = false, showAuthLanding = false, guestSkippedAuth = false) }
+                    _events.send(UiEvent.ShowMessage("Welcome back, ${acc.name}!"))
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isAuthBusy = false, authError = err.message ?: "Login failed") }
+                }
+        }
+    }
+
+    fun registerWithEmail(name: String, email: String, password: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAuthBusy = true, authError = null) }
+            authService.registerWithEmail(name, email, password)
+                .onSuccess { acc ->
+                    _uiState.update { it.copy(isAuthBusy = false, showAuthLanding = false, guestSkippedAuth = false) }
+                    _events.send(UiEvent.ShowMessage("Account created! Welcome, ${acc.name}"))
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isAuthBusy = false, authError = err.message ?: "Registration failed") }
+                }
+        }
+    }
+
+    fun sendPasswordReset(email: String) {
+        viewModelScope.launch {
+            authService.sendPasswordReset(email)
+                .onSuccess { _events.send(UiEvent.ShowMessage("Password reset link sent to $email")) }
+                .onFailure { _events.send(UiEvent.ShowMessage("Reset failed: ${it.message}")) }
+        }
+    }
+
+    fun updateDisplayName(newName: String) {
+        viewModelScope.launch {
+            authService.updateDisplayName(newName)
+                .onSuccess {
+                    _uiState.update { st -> st.copy(currentUser = st.currentUser?.copy(name = newName.trim())) }
+                    _events.send(UiEvent.ShowMessage("Display name updated"))
+                }
+                .onFailure { _events.send(UiEvent.ShowMessage("Update failed: ${it.message}")) }
+        }
+    }
+
+    fun signOutUser() {
+        authService.signOut()
+        _uiState.update { it.copy(currentUser = null, guestSkippedAuth = true, showAuthLanding = false) }
+        viewModelScope.launch { _events.send(UiEvent.ShowMessage("Signed out")) }
+    }
+
+    fun deleteUserAccount() {
+        viewModelScope.launch {
+            authService.deleteAccount()
+                .onSuccess {
+                    _uiState.update { it.copy(currentUser = null, guestSkippedAuth = true, showAuthLanding = false) }
+                    _events.send(UiEvent.ShowMessage("Account deleted"))
+                }
+                .onFailure { _events.send(UiEvent.ShowMessage("Re-sign in required to delete account: ${it.message}")) }
+        }
+    }
+
+    fun recordRecentlyViewed(appId: String) {
+        _uiState.update { st ->
+            val updated = (listOf(appId) + st.recentlyViewedIds.filterNot { it == appId }).take(10)
+            st.copy(recentlyViewedIds = updated)
+        }
+    }
+
+    fun addSearchHistory(query: String) {
+        val clean = query.trim()
+        if (clean.length < 2) return
+        _uiState.update { st ->
+            val updated = (listOf(clean) + st.searchHistory.filterNot { it.equals(clean, ignoreCase = true) }).take(8)
+            st.copy(searchHistory = updated)
+        }
+    }
+
+    fun clearSearchHistory() {
+        _uiState.update { it.copy(searchHistory = emptyList()) }
+    }
+
+    fun observeReviewsForApp(appId: String) {
+        reviewsJob?.cancel()
+        _uiState.update { it.copy(activeAppReviews = emptyList()) }
+        reviewsJob = viewModelScope.launch {
+            firebaseService.observeAppReviews(appId).collect { list ->
+                _uiState.update { it.copy(activeAppReviews = list) }
+            }
+        }
+    }
+
+    fun submitAppReview(appId: String, rating: Int, comment: String) {
+        val user = _uiState.value.currentUser
+        if (user == null) {
+            openAuthLanding()
+            return
+        }
+        viewModelScope.launch {
+            val review = AppReview(
+                uid = user.uid,
+                authorName = user.name,
+                authorPhoto = user.photoUrl,
+                rating = rating,
+                comment = comment
+            )
+            firebaseService.submitAppReview(appId, review)
+                .onSuccess { _events.send(UiEvent.ShowMessage("Review published!")) }
+                .onFailure { _events.send(UiEvent.ShowMessage("Review failed: ${it.message}")) }
+        }
+    }
+
+    fun deleteMyReview(appId: String) {
+        val uid = _uiState.value.currentUser?.uid ?: return
+        viewModelScope.launch {
+            firebaseService.deleteAppReview(appId, uid)
+                .onSuccess { _events.send(UiEvent.ShowMessage("Review deleted")) }
+        }
     }
 }

@@ -180,3 +180,21 @@ data class UserSettings(
     val onboardingCompleted: Boolean = false,
     val lastSeenVersionCode: Int = 0
 )
+
+data class UserAccount(
+    val uid: String,
+    val name: String,
+    val email: String,
+    val photoUrl: String = "",
+    val isEmailVerified: Boolean = false,
+    val joinedAt: Long = 0L
+)
+
+data class AppReview(
+    val uid: String,
+    val authorName: String,
+    val authorPhoto: String = "",
+    val rating: Int,
+    val comment: String,
+    val createdAt: Long = 0L
+)

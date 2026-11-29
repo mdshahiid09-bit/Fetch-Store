@@ -2,6 +2,7 @@ package com.fetchstore.shahid.app.data.remote
 
 import com.fetchstore.shahid.app.BuildConfig
 import com.fetchstore.shahid.app.domain.AnnouncementConfig
+import com.fetchstore.shahid.app.domain.AppReview
 import com.fetchstore.shahid.app.domain.AppSubmissionRequest
 import com.fetchstore.shahid.app.domain.MaintenanceConfig
 import com.fetchstore.shahid.app.domain.RemoteForceUpdateConfig
@@ -273,4 +274,49 @@ class FirebaseStoreService @Inject constructor() {
             if (enabled && url.startsWith("https://")) url else null
         }
     }.getOrDefault(emptyList())
+
+    /**
+     * Real-time listener for user ratings & reviews under /reviews/{appId}.
+     */
+    fun observeAppReviews(appId: String): Flow<List<AppReview>> = callbackFlow {
+        val ref = database.getReference("reviews").child(appId)
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val list = snapshot.children.mapNotNull { child ->
+                    val uid = child.key ?: return@mapNotNull null
+                    val rating = (child.child("rating").getValue(Long::class.java) ?: 0L).toInt().coerceIn(1, 5)
+                    val comment = child.child("comment").getValue(String::class.java).orEmpty()
+                    AppReview(
+                        uid = uid,
+                        authorName = child.child("authorName").getValue(String::class.java).orEmpty().ifBlank { "Fetch User" },
+                        authorPhoto = child.child("authorPhoto").getValue(String::class.java).orEmpty(),
+                        rating = rating,
+                        comment = comment,
+                        createdAt = child.child("createdAt").getValue(Long::class.java) ?: 0L
+                    )
+                }.sortedByDescending { it.createdAt }
+                trySend(list)
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        ref.addValueEventListener(listener)
+        awaitClose { ref.removeEventListener(listener) }
+    }
+
+    suspend fun submitAppReview(appId: String, review: AppReview): Result<Unit> = runCatching {
+        val payload = mapOf(
+            "uid" to review.uid,
+            "authorName" to review.authorName,
+            "authorPhoto" to review.authorPhoto,
+            "rating" to review.rating.coerceIn(1, 5),
+            "comment" to review.comment.trim(),
+            "createdAt" to ServerValue.TIMESTAMP
+        )
+        database.getReference("reviews").child(appId).child(review.uid).setValue(payload).await()
+    }
+
+    suspend fun deleteAppReview(appId: String, uid: String): Result<Unit> = runCatching {
+        database.getReference("reviews").child(appId).child(uid).removeValue().await()
+    }
 }

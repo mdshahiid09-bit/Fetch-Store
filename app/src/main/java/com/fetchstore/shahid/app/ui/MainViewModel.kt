@@ -922,7 +922,7 @@ class MainViewModel @Inject constructor(
     fun withdrawMySubmission(submissionId: String, appName: String) {
         viewModelScope.launch {
             repository.withdrawUserSubmission(submissionId)
-                .onSuccess { _events.send(UiEvent.ShowMessage("Withdrew "$appName" request")) }
+                .onSuccess { _events.send(UiEvent.ShowMessage("Withdrew $appName request")) }
                 .onFailure { err -> _events.send(UiEvent.ShowMessage("Withdraw failed: ${err.message}")) }
         }
     }

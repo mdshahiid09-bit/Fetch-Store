@@ -11,6 +11,7 @@ import com.fetchstore.shahid.app.data.remote.FirebaseAuthService
 import com.fetchstore.shahid.app.data.remote.FirebaseStoreService
 import com.fetchstore.shahid.app.data.repository.StoreRepository
 import com.fetchstore.shahid.app.domain.AppReview
+import com.fetchstore.shahid.app.domain.DeveloperGithubRepo
 import com.fetchstore.shahid.app.domain.UserAccount
 import com.fetchstore.shahid.app.domain.ApkInspectionReport
 import com.fetchstore.shahid.app.domain.ApkInspector
@@ -87,7 +88,9 @@ data class MainUiState(
     val showAuthLanding: Boolean = false,
     val recentlyViewedIds: List<String> = emptyList(),
     val searchHistory: List<String> = emptyList(),
-    val activeAppReviews: List<AppReview> = emptyList()
+    val activeAppReviews: List<AppReview> = emptyList(),
+    val developerGithubRepos: List<DeveloperGithubRepo> = emptyList(),
+    val isLoadingDeveloperRepos: Boolean = false
 ) {
     val categories: List<String>
         get() = listOf("All", "Saved") + apps.map { it.category }.distinct().sorted()
@@ -924,6 +927,24 @@ class MainViewModel @Inject constructor(
             repository.withdrawUserSubmission(submissionId)
                 .onSuccess { _events.send(UiEvent.ShowMessage("Withdrew $appName request")) }
                 .onFailure { err -> _events.send(UiEvent.ShowMessage("Withdraw failed: ${err.message}")) }
+        }
+    }
+
+    fun loadDeveloperGithubRepos(owner: String?) {
+        val clean = owner?.trim().orEmpty()
+        if (clean.isBlank()) {
+            _uiState.update { it.copy(developerGithubRepos = emptyList(), isLoadingDeveloperRepos = false) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingDeveloperRepos = true, developerGithubRepos = emptyList()) }
+            repository.fetchDeveloperGithubRepos(clean)
+                .onSuccess { repos ->
+                    _uiState.update { it.copy(developerGithubRepos = repos, isLoadingDeveloperRepos = false) }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(isLoadingDeveloperRepos = false) }
+                }
         }
     }
 }

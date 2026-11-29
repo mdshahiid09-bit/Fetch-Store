@@ -23,10 +23,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -37,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.fetchstore.shahid.app.domain.AppCatalogItem
+import com.fetchstore.shahid.app.domain.DeveloperGithubRepo
 import com.fetchstore.shahid.app.domain.DownloadTask
 import com.fetchstore.shahid.app.domain.InstalledAppInfo
 import com.fetchstore.shahid.app.domain.UserSettings
@@ -58,9 +63,13 @@ import com.fetchstore.shahid.app.ui.components.PlayStoreAppRow
 fun DeveloperProfileScreen(
     developerName: String,
     developerApps: List<AppCatalogItem>,
+    extraGithubRepos: List<DeveloperGithubRepo>,
+    isLoadingGithubRepos: Boolean,
     installedApps: Map<String, InstalledAppInfo>,
     downloads: Map<String, DownloadTask>,
     settings: UserSettings,
+    onLoadGithubRepos: (String?) -> Unit,
+    onTrackGithubRepo: (String) -> Unit,
     onBack: () -> Unit,
     onOpenApp: (AppCatalogItem) -> Unit,
     onPrimaryAction: (AppCatalogItem) -> Unit,
@@ -74,6 +83,18 @@ fun DeveloperProfileScreen(
             app.githubRepo?.trim()?.substringBefore("/")?.takeIf { it.isNotBlank() }
         }
     }
+
+    LaunchedEffect(githubOwner) {
+        onLoadGithubRepos(githubOwner)
+    }
+
+    val existingRepos = remember(developerApps) {
+        developerApps.mapNotNull { it.githubRepo?.lowercase() }.toSet()
+    }
+    val moreRepos = remember(extraGithubRepos, existingRepos) {
+        extraGithubRepos.filter { it.fullName.lowercase() !in existingRepos }
+    }
+
     val avatarUrl = remember(githubOwner, developerApps) {
         if (!githubOwner.isNullOrBlank()) "https://github.com/$githubOwner.png?size=256"
         else developerApps.firstOrNull()?.iconUrl.orEmpty()
@@ -163,7 +184,7 @@ fun DeveloperProfileScreen(
                                     )
                                 }
                                 Text(
-                                    text = "Verified Open-Source Developer",
+                                    text = if (!githubOwner.isNullOrBlank()) "github.com/$githubOwner" else "Verified Open-Source Developer",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -174,7 +195,7 @@ fun DeveloperProfileScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            DevStatTile("Apps", "${developerApps.size}", Modifier.weight(1f))
+                            DevStatTile("In Store", "${developerApps.size}", Modifier.weight(1f))
                             if (totalStars > 0L) {
                                 DevStatTile("GitHub Stars", "★ ${formatDevCount(totalStars)}", Modifier.weight(1f))
                             }
@@ -203,7 +224,7 @@ fun DeveloperProfileScreen(
 
             item(key = "dev_apps_title") {
                 Text(
-                    text = "All Apps by $developerName (${developerApps.size})",
+                    text = "Apps in Fetch Store (${developerApps.size})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -221,6 +242,94 @@ fun DeveloperProfileScreen(
                     onPrimaryAction = { onPrimaryAction(app) },
                     onCancelDownload = { onCancelDownload(app.id) }
                 )
+            }
+
+            if (!githubOwner.isNullOrBlank()) {
+                item(key = "more_gh_hdr") {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "More from $githubOwner on GitHub",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (isLoadingGithubRepos) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                }
+
+                if (!isLoadingGithubRepos && moreRepos.isEmpty()) {
+                    item(key = "no_more_gh") {
+                        Text(
+                            text = "All available GitHub repos for $githubOwner are already shown above (or GitHub API rate limit reached).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    items(moreRepos, key = { it.fullName }) { repo ->
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = repo.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = repo.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Rounded.Star,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(
+                                            text = buildString {
+                                                append(formatDevCount(repo.stars.toLong()))
+                                                if (repo.language.isNotBlank()) append(" • ${repo.language}")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                FilledTonalButton(
+                                    onClick = { onTrackGithubRepo(repo.fullName) },
+                                    shape = CircleShape,
+                                    modifier = Modifier.height(36.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Add", maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

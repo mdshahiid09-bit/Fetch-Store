@@ -62,3 +62,14 @@ data class GitHubContentDto(
 data class GitHubRepoInfoDto(
     @SerialName("stargazers_count") val stargazersCount: Int = 0
 )
+
+@Serializable
+data class GitHubOwnerRepoDto(
+    val name: String = "",
+    @SerialName("full_name") val fullName: String = "",
+    val description: String? = null,
+    @SerialName("stargazers_count") val stargazersCount: Int = 0,
+    val fork: Boolean = false,
+    val archived: Boolean = false,
+    val language: String? = null
+)

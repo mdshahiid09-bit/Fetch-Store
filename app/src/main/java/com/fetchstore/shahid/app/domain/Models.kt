@@ -207,3 +207,11 @@ data class AppReview(
     val comment: String,
     val createdAt: Long = 0L
 )
+
+data class DeveloperGithubRepo(
+    val name: String,
+    val fullName: String,
+    val description: String,
+    val stars: Int,
+    val language: String
+)

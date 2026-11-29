@@ -17,6 +17,7 @@ import com.fetchstore.shahid.app.data.remote.GitHubApi
 import com.fetchstore.shahid.app.data.remote.RemoteAppItem
 import com.fetchstore.shahid.app.domain.AbiMatcher
 import com.fetchstore.shahid.app.domain.AppCatalogItem
+import com.fetchstore.shahid.app.domain.DeveloperGithubRepo
 import com.fetchstore.shahid.app.domain.AppSubmissionRequest
 import com.fetchstore.shahid.app.domain.InstalledAppInfo
 import com.fetchstore.shahid.app.domain.ReleaseAssetOption
@@ -540,5 +541,26 @@ class StoreRepository @Inject constructor(
 
     suspend fun clearAllCache() = withContext(Dispatchers.IO) {
         dao.clearReleases()
+    }
+
+    suspend fun fetchDeveloperGithubRepos(owner: String): Result<List<DeveloperGithubRepo>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clean = owner.trim()
+            if (clean.isBlank()) return@runCatching emptyList()
+            val pat = preferences.settingsFlow.first().githubPat
+            val auth = pat.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
+            gitHubApi.getOwnerRepos(clean, sort = "updated", perPage = 30, authHeader = auth)
+                .filter { !it.fork && !it.archived && it.fullName.isNotBlank() }
+                .sortedByDescending { it.stargazersCount }
+                .map { dto ->
+                    DeveloperGithubRepo(
+                        name = dto.name.replace('-', ' ').replace('_', ' '),
+                        fullName = dto.fullName,
+                        description = dto.description?.trim().orEmpty().ifBlank { "Open-source project by $clean" },
+                        stars = dto.stargazersCount,
+                        language = dto.language.orEmpty()
+                    )
+                }
+        }
     }
 }

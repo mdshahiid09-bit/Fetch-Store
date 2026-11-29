@@ -311,14 +311,27 @@ fun FetchStoreRoot(
 
     selectedDeveloper?.let { devName ->
         val devApps = remember(devName, uiState.apps) {
-            uiState.apps.filter { it.developer.equals(devName, ignoreCase = true) }
+            val seedOwners = uiState.apps
+                .filter { it.developer.equals(devName, ignoreCase = true) }
+                .mapNotNull { it.githubRepo?.trim()?.substringBefore("/")?.lowercase()?.takeIf { o -> o.isNotBlank() } }
+                .toSet()
+            uiState.apps.filter { app ->
+                val appOwner = app.githubRepo?.trim()?.substringBefore("/")?.lowercase()
+                app.developer.equals(devName, ignoreCase = true) ||
+                    app.developer.contains(devName, ignoreCase = true) ||
+                    (appOwner != null && appOwner in seedOwners)
+            }
         }
         DeveloperProfileScreen(
             developerName = devName,
             developerApps = devApps,
+            extraGithubRepos = uiState.developerGithubRepos,
+            isLoadingGithubRepos = uiState.isLoadingDeveloperRepos,
             installedApps = uiState.installedApps,
             downloads = downloads,
             settings = settings,
+            onLoadGithubRepos = viewModel::loadDeveloperGithubRepos,
+            onTrackGithubRepo = viewModel::trackGithubRepo,
             onBack = { selectedDeveloper = null },
             onOpenApp = { app ->
                 selectedDeveloper = null

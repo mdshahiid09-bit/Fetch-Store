@@ -228,7 +228,7 @@ fun DeveloperProfileScreen(
                             ) {
                                 Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Open github.com/$githubOwner", maxLines = 1, softWrap = false)
+                                Text("Open github.com/$githubOwner", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

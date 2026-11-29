@@ -296,6 +296,30 @@ class StoreRepository @Inject constructor(
         return emptyList()
     }
 
+    private suspend fun discoverGithubAppIcon(
+        owner: String,
+        repo: String,
+        auth: String?
+    ): String {
+        val candidateDirs = listOf(
+            "fastlane/metadata/android/en-US/images" to listOf("icon.png", "icon.webp", "icon.jpg"),
+            "metadata/en-US/images" to listOf("icon.png", "icon.webp", "icon.jpg"),
+            "app/src/main" to listOf("ic_launcher-playstore.png", "ic_launcher-web.png"),
+            "app/src/main/res/mipmap-xxxhdpi" to listOf("ic_launcher.png", "ic_launcher_round.png", "ic_launcher.webp"),
+            "app/src/main/res/mipmap-xxhdpi" to listOf("ic_launcher.png", "ic_launcher_round.png", "ic_launcher.webp")
+        )
+        for ((dir, names) in candidateDirs) {
+            val items = runCatching { gitHubApi.getRepoContents(owner, repo, dir, auth) }.getOrNull().orEmpty()
+            val match = items.firstOrNull { item ->
+                item.type == "file" &&
+                    !item.downloadUrl.isNullOrBlank() &&
+                    names.any { target -> item.name.equals(target, ignoreCase = true) }
+            }
+            if (match?.downloadUrl != null) return match.downloadUrl
+        }
+        return "https://github.com/$owner.png?size=256"
+    }
+
     suspend fun trackCustomGithubRepo(rawInput: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val slug = normalizeRepoSlug(rawInput)
@@ -305,10 +329,19 @@ class StoreRepository @Inject constructor(
 
             val pat = preferences.settingsFlow.first().githubPat
             val auth = pat.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
-            val release = gitHubApi.getLatestRelease(owner, repoName, auth)
+            val release = try {
+                gitHubApi.getLatestRelease(owner, repoName, auth)
+            } catch (e: retrofit2.HttpException) {
+                if (e.code() == 404) {
+                    throw IllegalStateException("No published APK release found in $slug")
+                } else {
+                    throw e
+                }
+            }
             val bestAsset = AbiMatcher.pickBestApkAsset(release.assets, ".apk")
                 ?: throw IllegalStateException("No .apk asset found in latest release of $slug")
             val shots = discoverGithubScreenshots(owner, repoName, auth)
+            val realIcon = discoverGithubAppIcon(owner, repoName, auth)
 
             val now = System.currentTimeMillis()
             val version = VersionComparator.normalize(release.tagName.ifBlank { release.name ?: "1.0.0" })
@@ -320,7 +353,7 @@ class StoreRepository @Inject constructor(
                 category = "Tracked",
                 tagline = "Tracked directly from github.com/$slug",
                 description = release.body?.take(500).orEmpty().ifBlank { "Open-source app tracked from GitHub repository $slug." },
-                iconUrl = "https://github.com/$owner.png?size=200",
+                iconUrl = realIcon,
                 screenshotsJoined = shots.joinToString("|"),
                 githubRepo = slug,
                 apkAssetMatch = ".apk",
@@ -550,7 +583,7 @@ class StoreRepository @Inject constructor(
             val pat = preferences.settingsFlow.first().githubPat
             val auth = pat.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
             val androidLangs = setOf("kotlin", "java", "dart", "c++", "c", "c#", "flutter")
-            val excludedNames = listOf(".github", ".github.io", "website", "docs", "server", "backend", "bot", "wiki")
+            val excludedNames = listOf(".github", ".github.io", "website", "docs", "server", "backend", "bot", "wiki", "-lib", "library", "sdk", "template", "sample")
             gitHubApi.getOwnerRepos(clean, sort = "updated", perPage = 30, authHeader = auth)
                 .filter { dto ->
                     val nameLower = dto.name.lowercase()
@@ -560,7 +593,7 @@ class StoreRepository @Inject constructor(
                         !dto.archived &&
                         dto.fullName.isNotBlank() &&
                         excludedNames.none { nameLower.contains(it) } &&
-                        (langLower in androidLangs || "android" in descLower || "apk" in descLower || "app" in descLower)
+                        ("library" !in descLower && (langLower in androidLangs || "android" in descLower || "apk" in descLower))
                 }
                 .sortedByDescending { it.stargazersCount }
                 .map { dto ->
